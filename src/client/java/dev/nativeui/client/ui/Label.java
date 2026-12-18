@@ -2,6 +2,9 @@ package dev.nativeui.client.ui;
 
 import dev.nativeui.client.render.Colors;
 import dev.nativeui.client.render.UIRenderer;
+import dev.nativeui.client.text.TextRenderer;
+import dev.nativeui.client.text.TextStyle;
+import dev.nativeui.client.text.UIFont;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -16,6 +19,7 @@ public class Label extends UIComponent {
 	private float scale = 1f;
 	private boolean shadow;
 	private TextAlign textAlign = TextAlign.LEFT;
+	private TextStyle style;
 
 	public Label(Component text) {
 		this(() -> text);
@@ -57,6 +61,20 @@ public class Label extends UIComponent {
 		return this;
 	}
 
+	/**
+	 * Renders with a custom font style instead of the vanilla font. The style's colour is used as
+	 * is ({@link #color} and {@link #scale} apply only to vanilla text).
+	 */
+	public Label style(TextStyle s) {
+		this.style = s;
+		return this;
+	}
+
+	/** Shorthand for {@code style(TextStyle.of(font, size, color))}. */
+	public Label font(UIFont font, float size) {
+		return style(TextStyle.of(font, size, color));
+	}
+
 	public Label align(TextAlign a) {
 		this.textAlign = a;
 		return this;
@@ -64,17 +82,31 @@ public class Label extends UIComponent {
 
 	@Override
 	protected float measureWidth() {
+		if (style != null) return TextRenderer.width(text.get().getString(), style);
 		return Minecraft.getInstance().font.width(text.get()) * scale;
 	}
 
 	@Override
 	protected float measureHeight() {
+		if (style != null) return TextRenderer.boxHeight(style);
 		return (Minecraft.getInstance().font.lineHeight - 1) * scale;
 	}
 
 	@Override
 	protected void draw(UIRenderer r, float mouseX, float mouseY, float delta) {
 		Component t = text.get();
+		if (style != null) {
+			String str = t.getString();
+			TextStyle st = enabled ? style : style.withColor(Colors.TEXT_DISABLED).withoutEffects();
+			float sw = r.textWidth(str, st);
+			float sx = switch (textAlign) {
+				case LEFT -> x;
+				case CENTER -> x + (width - sw) / 2f;
+				case RIGHT -> x + width - sw;
+			};
+			r.text(str, sx, y + (height - r.textHeight(st)) / 2f, st);
+			return;
+		}
 		float w = r.textWidth(t) * scale;
 		float tx = switch (textAlign) {
 			case LEFT -> x;

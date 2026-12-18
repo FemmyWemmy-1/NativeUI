@@ -1,13 +1,17 @@
 package dev.nativeui.client.render;
 
+import dev.nativeui.client.text.TextRenderer;
+import dev.nativeui.client.text.TextStyle;
 import dev.nativeui.math.ColorSpace;
 import dev.nativeui.math.NativeMath;
 import dev.nativeui.math.QuadBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 
 /**
@@ -205,6 +209,7 @@ public final class UIRenderer {
 	public void glass(float x, float y, float w, float h, Radii r, GlassStyle style) {
 		if (w <= 0 || h <= 0) return;
 		shadow(x, y, w, h, r, style.shadow(), true);
+		backdrop(x, y, w, h, r, style.blur());
 		roundedRect(x, y, w, h, r, style.tintTop(), style.tintBottom());
 		if (style.sheen() > 0f) {
 			// Highlight fading out over the top ~55% of the surface, clipped to the same shape.
@@ -218,7 +223,65 @@ public final class UIRenderer {
 		}
 	}
 
-	// ------------------------------------------------------------------ text
+	/**
+	 * Fills a rounded rectangle with the blurred scene behind it (see {@link BackdropBlur}); the
+	 * frosted layer under a glass tint. Does nothing when blur is off.
+	 */
+	public void backdrop(float x, float y, float w, float h, Radii r, BackdropBlur.Level level) {
+		if (w <= 0 || h <= 0 || alpha <= 0.002f || level == BackdropBlur.Level.NONE) return;
+		BackdropBlur.Slot slot = BackdropBlur.acquire(level);
+		if (slot == null) return;
+		float s = scale;
+		float[] p = {x * s, y * s, w * s, h * s, r.tl() * s, r.tr() * s, r.br() * s, r.bl() * s, 1f};
+		QuadBuffer q = CACHE.get(NativeMath.Shape.ROUNDED_RECT, p);
+		if (q.count == 0) return;
+		// Quads are in local pixels; the texture is in screen pixels. Map through the current pose
+		// (translation and scale; rotation is not supported for backdrops).
+		Matrix3x2f m = new Matrix3x2f(g.pose());
+		int texW = slot.width(), texH = slot.height();
+		Matrix3x2fStack pose = g.pose();
+		pose.pushMatrix();
+		pose.scale(1f / s, 1f / s);
+		float[] d = q.data;
+		for (int i = 0; i < q.count; i++) {
+			int o = i * QuadBuffer.STRIDE;
+			float a = d[o + 4] * alpha;
+			if (a < 0.004f) continue;
+			int x0 = (int) d[o], y0 = (int) d[o + 1], x1 = (int) d[o + 2], y1 = (int) d[o + 3];
+			float sx0 = (m.m00 * (x0 / s) + m.m10 * (y0 / s) + m.m20) * s;
+			float sy0 = (m.m01 * (x0 / s) + m.m11 * (y0 / s) + m.m21) * s;
+			float sx1 = (m.m00 * (x1 / s) + m.m10 * (y1 / s) + m.m20) * s;
+			float sy1 = (m.m01 * (x1 / s) + m.m11 * (y1 / s) + m.m21) * s;
+			int rw = Math.max(1, Math.round(sx1 - sx0)), rh = Math.max(1, Math.round(sy1 - sy0));
+			// Render-target textures are stored bottom-up: sample with V flipped.
+			g.blit(RenderPipelines.GUI_TEXTURED, slot.textureId, x0, y0, sx0, texH - sy0, x1 - x0, y1 - y0, rw, -rh, texW, texH,
+					Colors.withAlpha(0xFFFFFF, a));
+			quadsThisFrame++;
+		}
+		pose.popMatrix();
+	}
+
+	// ------------------------------------------------------------------ text (custom fonts)
+
+	/** Draws text in a {@link TextStyle} (custom font, glow, shadow) with its box's top-left at (x, y). */
+	public void text(String text, float x, float y, TextStyle style) {
+		TextRenderer.draw(g, text, x, y, style, alpha);
+	}
+
+	public void textCentered(String text, float centerX, float y, TextStyle style) {
+		TextRenderer.draw(g, text, centerX - TextRenderer.width(text, style) / 2f, y, style, alpha);
+	}
+
+	public float textWidth(String text, TextStyle style) {
+		return TextRenderer.width(text, style);
+	}
+
+	/** Ascender-to-descender height of a style, for vertical centring. */
+	public float textHeight(TextStyle style) {
+		return TextRenderer.boxHeight(style);
+	}
+
+	// ------------------------------------------------------------------ text (vanilla font)
 
 	public int textWidth(String text) {
 		return font.width(text);

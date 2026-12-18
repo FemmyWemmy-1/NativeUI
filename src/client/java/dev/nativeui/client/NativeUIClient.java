@@ -2,7 +2,9 @@ package dev.nativeui.client;
 
 import dev.nativeui.anim.AnimationEngine;
 import dev.nativeui.client.overlay.OverlayManager;
+import dev.nativeui.client.render.BackdropBlur;
 import dev.nativeui.client.render.UIRenderer;
+import dev.nativeui.client.text.TextRenderer;
 import dev.nativeui.math.NativeMath;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -62,6 +64,8 @@ public final class NativeUIClient implements ClientModInitializer {
 	public static void onFrame() {
 		AnimationEngine.get().frame();
 		UIRenderer.endFrame();
+		TextRenderer.endFrame();
+		BackdropBlur.endFrame();
 	}
 
 	/**

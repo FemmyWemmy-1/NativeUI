@@ -5,7 +5,9 @@
 #include <jni.h>
 
 #include <cstring>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "nativeui/core.hpp"
 
@@ -21,7 +23,7 @@ using namespace nativeui;
 
 namespace {
 
-constexpr jint ABI_VERSION = 1;  // bump when a native signature or data layout changes
+constexpr jint ABI_VERSION = 2;  // bump when a native signature or data layout changes
 
 // Validates an array argument. Must run before any critical region is entered, because
 // GetArrayLength / ThrowNew are not allowed while a critical region is held.
@@ -197,6 +199,89 @@ JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_flexLayout(JN
     Critical<jfloat> o(env, out, 0);
     if (!c || !it || !o) return;
     flexLayout(c.get(), it.get(), count, o.get());
+}
+
+
+// ---------------------------------------------------------------- blur
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_blurImage(JNIEnv* env, jclass, jintArray argb, jint w,
+                                                                             jint h, jfloat sigma) {
+    if (w <= 0 || h <= 0 || static_cast<jlong>(w) * h > (1 << 26)) return;
+    if (!check(env, argb, w * h)) return;
+    // blurARGB allocates, so copy out instead of holding a critical region across it.
+    std::vector<uint32_t> px(static_cast<std::size_t>(w) * h);
+    env->GetIntArrayRegion(argb, 0, w * h, reinterpret_cast<jint*>(px.data()));
+    blurARGB(px.data(), w, h, sigma);
+    env->SetIntArrayRegion(argb, 0, w * h, reinterpret_cast<const jint*>(px.data()));
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_blurImagePointer(JNIEnv*, jclass, jlong pointer, jint w,
+                                                                                    jint h, jfloat sigma) {
+    if (pointer == 0 || w <= 0 || h <= 0 || static_cast<jlong>(w) * h > (1 << 26)) return;
+    blurRGBA(reinterpret_cast<uint8_t*>(static_cast<std::uintptr_t>(pointer)), w, h, w * 4, sigma);
+}
+
+// ---------------------------------------------------------------- fonts
+
+JNIEXPORT jboolean JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontValidate(JNIEnv* env, jclass, jbyteArray data) {
+    jint len = 0;
+    if (!check(env, data, 0, &len)) return JNI_FALSE;
+    std::vector<uint8_t> bytes(static_cast<std::size_t>(len));
+    env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
+    return validateFont(bytes.data(), bytes.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontLoad(JNIEnv* env, jclass, jbyteArray data) {
+    jint len = 0;
+    if (!check(env, data, 0, &len)) return 0;
+    std::vector<uint8_t> bytes(static_cast<std::size_t>(len));
+    env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte*>(bytes.data()));
+    Font* f = fontLoad(bytes.data(), bytes.size());
+    return static_cast<jlong>(reinterpret_cast<std::uintptr_t>(f));
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontFree(JNIEnv*, jclass, jlong handle) {
+    fontFree(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)));
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontVMetrics(JNIEnv* env, jclass, jlong handle,
+                                                                                jfloat px, jfloatArray out) {
+    if (handle == 0 || !check(env, out, 4)) return;
+    float m[4];
+    fontVMetrics(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)), px, m);
+    env->SetFloatArrayRegion(out, 0, 4, m);
+}
+
+JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontGlyphIndex(JNIEnv*, jclass, jlong handle, jint cp) {
+    if (handle == 0) return 0;
+    return fontGlyphIndex(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)), cp);
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontLayout(JNIEnv* env, jclass, jlong handle,
+                                                                              jintArray cps, jint count, jfloat px,
+                                                                              jfloat tracking, jfloatArray out) {
+    if (handle == 0 || count < 0 || !check(env, cps, count) || !check(env, out, count + 1)) return;
+    Critical<jint> c(env, cps, JNI_ABORT);
+    Critical<jfloat> o(env, out, 0);
+    if (!c || !o) return;
+    fontLayout(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)), c.get(), count, px, tracking, o.get());
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontGlyphBox(JNIEnv* env, jclass, jlong handle, jint cp,
+                                                                                jfloat px, jfloat blur, jintArray out) {
+    if (handle == 0 || !check(env, out, 4)) return;
+    int box[4];
+    fontGlyphBox(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)), cp, px, blur, box);
+    env->SetIntArrayRegion(out, 0, 4, box);
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_fontRasterize(JNIEnv*, jclass, jlong handle, jint cp,
+                                                                                 jfloat px, jfloat blur, jfloat gamma,
+                                                                                 jlong image, jint imageW, jint imageH,
+                                                                                 jint dstX, jint dstY) {
+    if (handle == 0 || image == 0 || imageW <= 0 || imageH <= 0) return;
+    fontRasterize(reinterpret_cast<Font*>(static_cast<std::uintptr_t>(handle)), cp, px, blur, gamma,
+                  reinterpret_cast<uint8_t*>(static_cast<std::uintptr_t>(image)), imageW, imageH, dstX, dstY);
 }
 
 } // extern "C"

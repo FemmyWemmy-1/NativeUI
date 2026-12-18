@@ -3,7 +3,9 @@ package dev.nativeui.client.overlay;
 import dev.nativeui.anim.AnimatedFloat;
 import dev.nativeui.anim.SpringConfig;
 import dev.nativeui.client.render.Colors;
+import dev.nativeui.client.text.UIFont;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * A toast that slides in, stacks with its siblings (positions are springs, so the stack
@@ -35,6 +37,7 @@ public final class Notification {
 	final int accent;
 	final String glyph;
 	final long durationMs;
+	final @Nullable UIFont font;
 
 	final AnimatedFloat enter = AnimatedFloat.spring(0f, SpringConfig.of(260f, 24f));
 	final AnimatedFloat offsetY = AnimatedFloat.spring(0f, SpringConfig.of(300f, 30f).forPixels());
@@ -48,6 +51,7 @@ public final class Notification {
 		this.accent = b.accent;
 		this.glyph = b.glyph;
 		this.durationMs = b.durationMs;
+		this.font = b.font;
 	}
 
 	public static Builder builder() {
@@ -100,6 +104,7 @@ public final class Notification {
 		private int accent = Type.INFO.color;
 		private String glyph = Type.INFO.glyph;
 		private long durationMs = 4500;
+		private @Nullable UIFont font;
 
 		public Builder type(Type t) {
 			this.accent = t.color;
@@ -138,6 +143,12 @@ public final class Notification {
 		/** Milliseconds on screen; {@code <= 0} stays until {@link Notification#dismiss()}. */
 		public Builder duration(long ms) {
 			this.durationMs = ms;
+			return this;
+		}
+
+		/** Draws title and message in a custom font (vanilla font when null). */
+		public Builder font(@Nullable UIFont f) {
+			this.font = f;
 			return this;
 		}
 

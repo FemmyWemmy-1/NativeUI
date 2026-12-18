@@ -16,7 +16,15 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
 
 - **Glassmorphism.** Glass surfaces are translucent bodies with a gradient tint, a specular sheen
   and a gradient hairline rim. Each has a Gaussian soft shadow that is cut out under the glass.
-  Inside a world, Minecraft's own menu blur sits behind them. Styles can be cross-faded at runtime.
+  Styles can be cross-faded at runtime.
+- **Backdrop blur.** Glass panels, HUD cards and toasts frost whatever is behind them (the world,
+  or the title panorama). The blur runs on the GPU and is masked to the panel's anti-aliased
+  rounded shape. There are three strengths, set per `GlassStyle`.
+- **Custom fonts.** TrueType/OpenType text is rendered at real screen resolution, with kerning,
+  letter spacing, drop shadows and blurred glows. Inter ships with the mod. About 2,400 more
+  families download on demand from [Fontsource](https://fontsource.org) or Google Fonts and are
+  cached on disk. Glyphs are rasterised natively, and font files are checked by a structural
+  validator before the parser sees them.
 - **Anti-aliased vector shapes.** You get rounded rectangles with per-corner radii, outlines,
   circles, arcs and rings with round caps, and drop shadows and glows. They are tessellated
   natively from signed distance fields at real framebuffer resolution.
@@ -46,9 +54,10 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
                     │ (fallback: JavaMathBackend)     ├─ animation.cpp  batched springs / tweens
                     ▼                                 ├─ color.cpp      sRGB / linear / OKLab / OKLCH
               coverage quads                          ├─ geometry.cpp   SDF rasteriser → AA quads
-                    │                                 └─ layout.cpp     flexbox solver
-                    ▼
-     GuiGraphics.fill / fillGradient (vanilla GUI pipeline)
+                    │                                 ├─ layout.cpp     flexbox solver
+                    ▼                                 ├─ font.cpp       font validation, kerning, glyphs
+     GuiGraphics.fill / fillGradient / blit           └─ blur.cpp       Gaussian image / glyph blur
+     (vanilla GUI pipeline; glyph atlas, GPU backdrop blur)
 ```
 
 The rasteriser walks each shape row by row. It samples the SDF per pixel only where an edge can
@@ -71,7 +80,10 @@ Open the showcase in game with `/nativeui`.
 | `/nativeui` or `/nativeui demo` | component showcase |
 | `/nativeui hud` | toggle the live glass HUD card |
 | `/nativeui toast <message>` | show a notification |
-| `/nativeui info` | active math backend, quads per frame, cache stats |
+| `/nativeui font <family> [weight]` | download a font (e.g. `/nativeui font "Space Grotesk" 500`) and show a sample |
+| `/nativeui fonts` | list loaded fonts |
+| `/nativeui blur on\|off` | toggle backdrop blur |
+| `/nativeui info` | active math backend, quads per frame, glyph atlas and cache stats |
 
 ### A screen
 
@@ -109,6 +121,73 @@ HudPanel card = OverlayManager.get().add(new HudPanel(Anchor.TOP_RIGHT, () -> Li
         Component.literal("FPS " + Minecraft.getInstance().getFps()))));
 card.close(); // animates out, then removes itself
 ```
+
+### Custom fonts
+
+```java
+// Bundled (no network): Inter Regular, SemiBold and Bold.
+TextStyle body = TextStyle.of(Fonts.inter(), 11, Colors.TEXT);
+TextStyle heading = TextStyle.of(Fonts.interBold(), 18, Colors.TEXT)
+        .withGlow(0x907FA8FF, 2.5f)          // blurred copy of the glyphs behind the text
+        .withShadow(0x60000000, 0.5f)
+        .withTracking(0.2f);                 // letter spacing, GUI units
+
+// Any Fontsource family: usable at once, draws with Inter until the download finishes.
+UIFont grotesk = Fonts.remote(FontRequest.of("Space Grotesk", 500));
+Fonts.download(FontRequest.of("Playfair Display", 700).withItalic(true))
+        .thenAccept(font -> label.style(heading.withFont(font)));     // completes on the render thread
+Fonts.remote(FontRequest.of("Lobster").from(FontProvider.GOOGLE_FONTS));
+UIFont mine = Fonts.load(Path.of("config/mymod/MyFont.ttf"));        // or a local file / byte[]
+
+Label.of("Hello").style(heading);
+GlassButton.of("Play", b -> start()).textStyle(body);
+Notification.builder().title("Saved").message("All good").font(grotesk).show();
+r.text("Score 1200", x, y, heading);   // UIRenderer; also textWidth / textHeight / textCentered
+```
+
+`size` is the height of the ascender-to-descender box in GUI units, about 1.2× a CSS font-size.
+At 11 it matches the vanilla font's cap height. Glyphs are rasterised at `size × GUI scale`
+pixels and packed into 1024² atlas pages, so text stays sharp at every GUI scale. Code points a
+font lacks fall back to Inter, then to the font's own missing-glyph box.
+
+**Where fonts come from.** These are the sources compared:
+
+| Source | Fonts | API key | Format NativeUI can read | Verdict |
+|---|---|---|---|---|
+| **Fontsource** (`api.fontsource.org`, files on jsDelivr) | ~2,400 (all of Google Fonts plus independent open-source families) | none | `.ttf` per weight, style and subset | **default**: keyless JSON metadata (weights, styles, licence), stable CDN |
+| Google Fonts CSS API (`fonts.googleapis.com/css2`) | ~1,900 | none for CSS (the family-list API needs one) | `.ttf` on `fonts.gstatic.com` for non-browser clients | supported as `FontProvider.GOOGLE_FONTS` |
+| Bunny Fonts, Adobe Fonts | | | WOFF/WOFF2 only, or kit-locked | not usable |
+
+Fontsource downloads use the Latin subset. Glyphs outside it come from the fallback font.
+
+**Safety.** Fonts are untrusted input. The downloader only uses HTTPS, only talks to those four
+hosts (it re-checks every redirect), caps responses at 16 MB, and requires every file to pass
+validation before it is cached or used. The native side validates the table directory and
+every table the rasteriser indexes into: `head`, `maxp`, `hhea`, `hmtx`, `cmap` (all formats it
+uses), `loca` and `glyf` (each glyph's points, flags and coordinates, and composite glyphs,
+checked for cycles and depth). It recomputes untrusted cmap search fields, and it reads GPOS pair
+kerning with its own bounds-checked parser instead of stb's. The validator and rasteriser were
+fuzzed with AddressSanitizer and UBSan. The cache lives in
+`<game dir>/nativeui/fonts/` and holds files only, never code.
+
+Custom fonts need the native library. Under the Java fallback, `TextStyle` text is drawn with the
+vanilla font, scaled to the requested size.
+
+### Backdrop blur
+
+```java
+GlassStyle.DARK            // MEDIUM blur (DARK, LIGHT); FROSTED uses HEAVY; CHIP has none
+style.withBlur(BackdropBlur.Level.LIGHT)
+r.backdrop(x, y, w, h, Radii.all(8), BackdropBlur.Level.HEAVY);   // just the frosted layer
+BackdropBlur.setEnabled(false);                                   // or -Dnativeui.backdropBlur=false
+NativeMath.blur(argbPixels, width, height, sigma);                // CPU Gaussian blur of an image
+```
+
+The first time a blur level is used in a frame, the scene is copied out of the main framebuffer.
+It is blurred with three horizontal and vertical box passes on the GPU (`assets/nativeui/post_effect/`),
+which approximates a Gaussian. Panels then sample it inside their shape. Panels see the scene
+behind the GUI, not other GUI elements, so glass nested inside glass should use a style without
+blur. `GlassStyle.CHIP`, the default for buttons, has none.
 
 ### Drawing directly
 
@@ -174,24 +253,32 @@ At runtime the library is extracted, content-addressed, to
 |---|---|
 | `-Dnativeui.forceJava=true` | do not load native code; use the Java backend |
 | `-Dnativeui.library=/path/libnativeui.so` | load this library instead of the bundled one |
+| `-Dnativeui.backdropBlur=false` | turn backdrop blur off |
 | `-Dnativeui.debug.showcase=true` | open the showcase on the title screen |
+
+`./gradlew test -Dnativeui.networkTests=true` also runs the tests that download real fonts from
+Fontsource and Google Fonts.
 
 ## Project layout
 
 ```
 native/                     C++ core + CMake
   include/nativeui/core.hpp   shared API and data layouts
-  src/*.cpp                   easing, animation, colour, geometry, layout, JNI bridge
+  src/*.cpp                   easing, animation, colour, geometry, layout, fonts, blur, JNI bridge
+  third_party/stb/            stb_truetype (public domain / MIT)
 src/main/java/dev/nativeui/ platform-independent library (no Minecraft classes)
   nativebridge/               JNI declarations, library loader
   math/                       NativeMath facade, native + Java backends, QuadBuffer
   anim/                       AnimationEngine, AnimatedFloat, AnimatedColor, Easing, SpringConfig
   layout/                     FlexSolver and layout enums
+  text/                       FontFace (native fonts), FontDownloader, FontRequest, FontProvider
 src/client/java/dev/nativeui/client/
-  render/                     UIRenderer, GlassStyle, Shadow, Radii, Colors
+  render/                     UIRenderer, GlassStyle, BackdropBlur, Shadow, Radii, Colors
+  text/                       Fonts, UIFont, TextStyle, TextRenderer, GlyphAtlas
   ui/                         components
   screen/                     NativeUIScreen
   overlay/                    OverlayManager, Notification, HudPanel
   demo/                       showcase screen and HUD
-src/test/java/              backend parity and animation tests
+src/main/resources/assets/nativeui/fonts/   Inter 400/600/700 (SIL Open Font License, OFL.txt)
+src/test/java/              backend parity, animation, font and downloader tests
 ```

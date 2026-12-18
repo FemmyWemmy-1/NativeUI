@@ -128,6 +128,16 @@ public final class NativeMath {
 		BACKEND.flexLayout(container, items, count, out);
 	}
 
+	// ------------------------------------------------------------------ images
+
+	/**
+	 * Gaussian blur of a packed ARGB image ({@code width * height} pixels, row-major) in place.
+	 * Colour is blurred premultiplied so transparent pixels never bleed black into edges.
+	 */
+	public static void blur(int[] argb, int width, int height, float sigma) {
+		BACKEND.blurImage(argb, width, height, sigma);
+	}
+
 	/** One-line description of the active backend, e.g. for logs or {@code /nativeui info}. */
 	public static String describe() {
 		if (BACKEND.isNative()) {

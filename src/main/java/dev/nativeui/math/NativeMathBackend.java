@@ -80,4 +80,9 @@ public final class NativeMathBackend implements MathBackend {
 	public void flexLayout(float[] container, float[] items, int count, float[] out) {
 		NativeBridge.flexLayout(container, items, count, out);
 	}
+
+	@Override
+	public void blurImage(int[] argb, int width, int height, float sigma) {
+		NativeBridge.blurImage(argb, width, height, sigma);
+	}
 }
