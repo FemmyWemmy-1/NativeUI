@@ -36,6 +36,12 @@ public interface MathBackend {
 	/** params = [cx, cy, radius, thickness, startDeg, sweepDeg, feather] */
 	int arc(float[] params, float[] out);
 
+	/**
+	 * params = [thickness, feather, x0, y0, x1, y1, ...]: an open polyline stroke with round caps
+	 * and joins (one point draws a dot). At most {@link NativeMath#MAX_POLYLINE_POINTS} points are used.
+	 */
+	int polyline(float[] params, float[] out);
+
 	/** params = [x, y, w, h, tl, tr, br, bl, blur, spread, opacity, cutout(0/1)] */
 	int shadow(float[] params, float[] out);
 

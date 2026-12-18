@@ -23,6 +23,7 @@ public class UIContainer extends UIComponent {
 	protected Insets padding = Insets.NONE;
 	private final FlexSolver solver = new FlexSolver();
 	private UIComponent focusOwner;  // only used on the root container
+	private final List<Popup> popups = new ArrayList<>();  // only used on the root container
 
 	public static UIContainer column() {
 		return new UIContainer().direction(FlexDirection.COLUMN);
@@ -90,6 +91,38 @@ public class UIContainer extends UIComponent {
 			if (c.isFocusable()) out.add(c);
 			if (c instanceof UIContainer container) container.collectFocusable(out);
 		}
+	}
+
+	// ------------------------------------------------------------------ popups (root only)
+
+	/** Shows a popup above the whole tree this container belongs to. Does nothing if it is already shown. */
+	public void showPopup(Popup p) {
+		UIContainer root = root();
+		if (p.host == root) return;
+		if (p.host != null) p.host.removePopup(p);
+		p.host = root;
+		root.popups.add(p);
+	}
+
+	/** Removes a popup right away (popups normally remove themselves by becoming {@link Popup#isFinished() finished}). */
+	public void removePopup(Popup p) {
+		UIContainer root = root();
+		if (root.popups.remove(p)) {
+			p.host = null;
+			p.onRemoved();
+		}
+	}
+
+	/** The popups shown in this tree, bottom to top. */
+	public List<Popup> popups() {
+		return Collections.unmodifiableList(root().popups);
+	}
+
+	private Popup popupAt(double mx, double my) {
+		for (int i = popups.size() - 1; i >= 0; i--) {
+			if (popups.get(i).isMouseOver(mx, my)) return popups.get(i);
+		}
+		return null;
 	}
 
 	public List<UIComponent> children() {
@@ -187,9 +220,24 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	protected void draw(UIRenderer r, float mouseX, float mouseY, float delta) {
-		drawBackground(r, mouseX, mouseY, delta);
+		boolean root = parent == null && !popups.isEmpty();
+		// Components under a popup must not light up on hover.
+		float mx = mouseX, my = mouseY;
+		if (root && popupAt(mouseX, mouseY) != null) mx = my = -1e9f;
+		drawBackground(r, mx, my, delta);
 		for (UIComponent c : children) {
-			c.render(r, mouseX, mouseY, delta);
+			c.render(r, mx, my, delta);
+		}
+		if (root) drawPopups(r, mouseX, mouseY, delta);
+	}
+
+	private void drawPopups(UIRenderer r, float mouseX, float mouseY, float delta) {
+		for (Popup p : List.copyOf(popups)) {
+			r.graphics().nextStratum();  // above everything drawn so far, text included
+			p.render(r, mouseX, mouseY, delta);
+		}
+		for (Popup p : List.copyOf(popups)) {
+			if (p.isFinished()) removePopup(p);
 		}
 	}
 
@@ -198,6 +246,19 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean mouseClicked(double mx, double my, int button) {
+		if (parent == null && !popups.isEmpty()) {
+			Popup hit = popupAt(mx, my);
+			if (hit != null) {
+				hit.mouseClicked(mx, my, button);
+				return true;
+			}
+			boolean consumed = false;
+			for (Popup p : List.copyOf(popups)) consumed |= p.clickedOutside(mx, my, button);
+			if (consumed) {
+				if (focusOwner != null && !focusOwner.isMouseOver(mx, my)) setFocusOwner(null);
+				return true;
+			}
+		}
 		if (parent == null && focusOwner != null && !focusOwner.isMouseOver(mx, my)) {
 			setFocusOwner(null);  // clicking anywhere else gives focus up
 		}
@@ -211,6 +272,9 @@ public class UIContainer extends UIComponent {
 	@Override
 	public boolean mouseReleased(double mx, double my, int button) {
 		boolean handled = false;
+		if (parent == null) {
+			for (Popup p : List.copyOf(popups)) handled |= p.mouseReleased(mx, my, button);
+		}
 		for (int i = children.size() - 1; i >= 0; i--) {
 			UIComponent c = children.get(i);
 			if (c.visible) handled |= c.mouseReleased(mx, my, button);
@@ -220,6 +284,11 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+		if (parent == null) {
+			for (int i = popups.size() - 1; i >= 0; i--) {
+				if (popups.get(i).mouseDragged(mx, my, button, dx, dy)) return true;
+			}
+		}
 		for (int i = children.size() - 1; i >= 0; i--) {
 			UIComponent c = children.get(i);
 			if (c.visible && c.enabled && c.mouseDragged(mx, my, button, dx, dy)) return true;
@@ -229,6 +298,13 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+		if (parent == null) {
+			Popup hit = popupAt(mx, my);
+			if (hit != null) {
+				hit.mouseScrolled(mx, my, sx, sy);
+				return true;
+			}
+		}
 		for (int i = children.size() - 1; i >= 0; i--) {
 			UIComponent c = children.get(i);
 			if (c.visible && c.enabled && c.isMouseOver(mx, my) && c.mouseScrolled(mx, my, sx, sy)) return true;
@@ -264,6 +340,7 @@ public class UIContainer extends UIComponent {
 	@Override
 	public void dispose() {
 		super.dispose();
+		for (Popup p : List.copyOf(popups)) removePopup(p);
 		children.forEach(UIComponent::dispose);
 	}
 }

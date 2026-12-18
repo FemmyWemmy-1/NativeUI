@@ -103,6 +103,18 @@ public final class NativeMath {
 		return out.fill(BACKEND::arc, new float[]{cx, cy, radius, thickness, startDeg, sweepDeg, feather});
 	}
 
+	/** Maximum number of points in a {@link #polyline} (must match MAX_POLYLINE_POINTS in core.hpp). */
+	public static final int MAX_POLYLINE_POINTS = 256;
+
+	/** Stroke through {@code points} (x0, y0, x1, y1, ...) with round caps and joins. */
+	public static QuadBuffer polyline(QuadBuffer out, float[] points, float thickness, float feather) {
+		float[] p = new float[points.length + 2];
+		p[0] = thickness;
+		p[1] = feather;
+		System.arraycopy(points, 0, p, 2, points.length);
+		return out.fill(BACKEND::polyline, p);
+	}
+
 	public static QuadBuffer shadow(QuadBuffer out, float x, float y, float w, float h, float tl, float tr, float br, float bl,
 									float blur, float spread, float opacity, boolean cutout) {
 		return out.fill(BACKEND::shadow, new float[]{x, y, w, h, tl, tr, br, bl, blur, spread, opacity, cutout ? 1f : 0f});
@@ -115,11 +127,12 @@ public final class NativeMath {
 			case ROUNDED_RING -> out.fill(BACKEND::roundedRing, params);
 			case ARC -> out.fill(BACKEND::arc, params);
 			case SHADOW -> out.fill(BACKEND::shadow, params);
+			case POLYLINE -> out.fill(BACKEND::polyline, params);
 		};
 	}
 
 	public enum Shape {
-		ROUNDED_RECT, ROUNDED_RING, ARC, SHADOW
+		ROUNDED_RECT, ROUNDED_RING, ARC, SHADOW, POLYLINE
 	}
 
 	// ------------------------------------------------------------------ layout

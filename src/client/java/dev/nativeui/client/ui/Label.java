@@ -20,6 +20,10 @@ public class Label extends UIComponent {
 	private boolean shadow;
 	private TextAlign textAlign = TextAlign.LEFT;
 	private TextStyle style;
+	private boolean ellipsis;
+	private String fitSource, fitResult;
+	private float fitWidth;
+	private TextStyle fitStyle;
 
 	public Label(Component text) {
 		this(() -> text);
@@ -75,6 +79,15 @@ public class Label extends UIComponent {
 		return style(TextStyle.of(font, size, color));
 	}
 
+	/**
+	 * Shortens styled text that is wider than the label with an ellipsis instead of letting it
+	 * overflow. Use it with a width the layout limits (for example {@code width(0).grow(1)}).
+	 */
+	public Label ellipsis(boolean e) {
+		this.ellipsis = e;
+		return this;
+	}
+
 	public Label align(TextAlign a) {
 		this.textAlign = a;
 		return this;
@@ -98,6 +111,15 @@ public class Label extends UIComponent {
 		if (style != null) {
 			String str = t.getString();
 			TextStyle st = enabled ? style : style.withColor(Colors.TEXT_DISABLED).withoutEffects();
+			if (ellipsis) {
+				if (!str.equals(fitSource) || width != fitWidth || !st.equals(fitStyle)) {
+					fitSource = str;
+					fitWidth = width;
+					fitStyle = st;
+					fitResult = TextRenderer.ellipsize(str, width, st);
+				}
+				str = fitResult;
+			}
 			float sw = r.textWidth(str, st);
 			float sx = switch (textAlign) {
 				case LEFT -> x;

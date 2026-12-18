@@ -83,6 +83,11 @@ class BackendParityTest {
 					r.nextFloat() * 360, (r.nextFloat() - 0.3f) * 400, 1f});
 			compare(nat::shadow, java::shadow, new float[]{x + 30, y + 30, w, h, rad, rad, rad, rad, r.nextFloat() * 30,
 					r.nextFloat() * 4, 0.6f, r.nextBoolean() ? 1f : 0f});
+			float[] line = new float[2 + 2 * (1 + r.nextInt(6))];
+			line[0] = 0.5f + r.nextFloat() * 6;
+			line[1] = 1f;
+			for (int k = 2; k < line.length; k++) line[k] = 20 + r.nextFloat() * 300;
+			compare(nat::polyline, java::polyline, line);
 			float px = r.nextFloat() * 400, py = r.nextFloat() * 300;
 			float[] sdRect = {x, y, w, h, rad, rad, 0, rad * 2};
 			assertEquals(java.signedDistance(px, py, sdRect), nat.signedDistance(px, py, sdRect), 1e-3f);

@@ -93,6 +93,9 @@ float sdRoundedRect(float px, float py, float x, float y, float w, float h, Rect
 int rasterRoundedRect(float x, float y, float w, float h, RectRadii r, float feather, QuadSink& sink);
 int rasterRoundedRing(float x, float y, float w, float h, RectRadii r, float thickness, float feather, QuadSink& sink);
 int rasterArc(float cx, float cy, float radius, float thickness, float startDeg, float sweepDeg, float feather, QuadSink& sink);
+// points: x0, y0, x1, y1, ... (count points, at most MAX_POLYLINE_POINTS); round caps and joins.
+constexpr int MAX_POLYLINE_POINTS = 256;
+int rasterPolyline(const float* points, int count, float thickness, float feather, QuadSink& sink);
 int rasterShadow(float x, float y, float w, float h, RectRadii r, float blur, float spread, float opacity, bool cutout, QuadSink& sink);
 
 // ---------------------------------------------------------------- layout

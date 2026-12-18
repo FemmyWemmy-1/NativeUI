@@ -190,6 +190,25 @@ public final class UIRenderer {
 		draw(CACHE.get(NativeMath.Shape.ARC, p), color, color, 0, 0);
 	}
 
+	/**
+	 * Anti-aliased stroke through {@code points} ({@code x0, y0, x1, y1, ...}) with round caps and
+	 * joins, e.g. chevrons, check marks, sparklines. A single point draws a dot.
+	 */
+	public void stroke(float[] points, float thickness, int color) {
+		if (points.length < 2 || thickness <= 0) return;
+		float s = scale;
+		int n = Math.min(points.length / 2, NativeMath.MAX_POLYLINE_POINTS);
+		float[] p = new float[2 + 2 * n];
+		p[0] = thickness * s;
+		p[1] = 1f;
+		for (int i = 0; i < 2 * n; i++) p[2 + i] = points[i] * s;
+		draw(CACHE.get(NativeMath.Shape.POLYLINE, p), color, color, 0, 0);
+	}
+
+	public void line(float x0, float y0, float x1, float y1, float thickness, int color) {
+		stroke(new float[]{x0, y0, x1, y1}, thickness, color);
+	}
+
 	/** Soft shadow behind a rounded rectangle. With {@code cutout}, nothing is drawn under the shape itself. */
 	public void shadow(float x, float y, float w, float h, Radii r, Shadow shadow, boolean cutout) {
 		if (!shadow.isVisible() || w <= 0 || h <= 0) return;
