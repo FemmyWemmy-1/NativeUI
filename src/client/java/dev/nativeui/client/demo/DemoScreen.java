@@ -17,6 +17,7 @@ import dev.nativeui.client.ui.Separator;
 import dev.nativeui.client.ui.Slider;
 import dev.nativeui.client.ui.Spacer;
 import dev.nativeui.client.ui.Spinner;
+import dev.nativeui.client.ui.ContextMenu;
 import dev.nativeui.client.ui.Dropdown;
 import dev.nativeui.client.ui.TextField;
 import dev.nativeui.client.ui.Toggle;
@@ -128,7 +129,8 @@ public final class DemoScreen extends NativeUIScreen {
 		Toggle blur = Toggle.of("Backdrop blur", BackdropBlur.isEnabled(), BackdropBlur::setEnabled).accent(Colors.VIOLET);
 
 		UIContainer left = UIContainer.column().gap(5).add(buttons, frosted, blur, hud, radius);
-		UIContainer right = UIContainer.column().gap(5).add(progress, progressRow, new EasingPreview());
+		MotionLab lab = new MotionLab();
+		UIContainer right = UIContainer.column().gap(5).add(progress, progressRow, lab);
 		UIContainer body = UIContainer.row().gap(12).align(Align.START).add(left.grow(1), right.grow(1));
 		left.width(0);
 		right.width(0);
@@ -155,6 +157,33 @@ public final class DemoScreen extends NativeUIScreen {
 				GlassButton.of("Close", b -> onClose()));
 
 		panel.add(header, new Separator(), body, new Separator(), fonts, new Separator(), footer);
+
+		// Right-click anywhere on the panel (or press the Menu key / Shift+F10 while something is focused).
+		panel.contextMenu(() -> ContextMenu.create()
+				.header("NativeUI showcase")
+				.item("Show a toast", () -> Notification.info("Hello", "Opened from the context menu.").show())
+				.add(ContextMenu.Item.of("Undo").shortcut("Ctrl+Z").enabled(false))
+				.separator()
+				.check("Frosted glass", frosted.value(), frosted::value)
+				.check("Backdrop blur", blur.value(), blur::value)
+				.check("Live HUD overlay", hud.value(), hud::value)
+				.submenu("Font", sub -> {
+					for (String f : FONT_PRESETS) {
+						sub.check(f, f.equalsIgnoreCase(fontFamily), v -> {
+							showFont(preview, f);
+							picker.select(f);
+						});
+					}
+				})
+				.submenu("Motion lab", sub -> {
+					for (int i = 0; i < MotionLab.DEMOS.size(); i++) {
+						int k = i;
+						sub.item(MotionLab.DEMOS.get(i).name(), () -> lab.select(k));
+					}
+				})
+				.add(ContextMenu.Item.of("Reset corner radius").shortcut("12").onClick(() -> radius.value(12f)))
+				.separator()
+				.danger("Close showcase", this::onClose));
 		panel.align(Align.STRETCH);
 		return panel;
 	}

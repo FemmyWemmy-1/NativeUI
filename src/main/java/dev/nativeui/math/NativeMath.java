@@ -103,6 +103,27 @@ public final class NativeMath {
 		return out.fill(BACKEND::arc, new float[]{cx, cy, radius, thickness, startDeg, sweepDeg, feather});
 	}
 
+	/** Maximum number of points in a path for {@link #flattenPath} (MAX_PATH_POINTS in core.hpp). */
+	public static final int MAX_PATH_POINTS = 4096;
+
+	/**
+	 * Samples a keyframe curve at each query time. kind: 0 linear, 1 Catmull-Rom, 2 monotone
+	 * cubic, 3 step. {@code ease} is null or holds a cubic-bezier (x1, y1, x2, y2) per segment.
+	 * Prefer {@link dev.nativeui.anim.Keyframes}, which checks its input.
+	 */
+	public static void sampleKeyframes(int kind, float[] times, float[] values, int n, float[] ease, float[] queries, float[] out,
+									   int count) {
+		BACKEND.sampleKeyframes(kind, times, values, n, ease, queries, out, count);
+	}
+
+	/**
+	 * Flattens a path into (x, y, cumulative length) samples; returns the sample count, writing
+	 * at most {@code out.length / 3}. Prefer {@link dev.nativeui.anim.MotionPath}.
+	 */
+	public static int flattenPath(int kind, float[] points, int n, boolean closed, int samplesPerSegment, float[] out) {
+		return BACKEND.flattenPath(kind, points, n, closed, samplesPerSegment, out);
+	}
+
 	/** Maximum number of points in a {@link #polyline} (must match MAX_POLYLINE_POINTS in core.hpp). */
 	public static final int MAX_POLYLINE_POINTS = 256;
 

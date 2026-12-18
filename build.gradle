@@ -143,6 +143,8 @@ tasks.named('test', Test) {
 	useJUnitPlatform()
 	// Opt-in tests that download real fonts: ./gradlew test -Dnativeui.networkTests=true
 	systemProperty 'nativeui.networkTests', System.getProperty('nativeui.networkTests', 'false')
+	// Run the tests against the pure-Java backend: ./gradlew test -Dnativeui.forceJava=true
+	if (System.getProperty('nativeui.forceJava') != null) systemProperty 'nativeui.forceJava', System.getProperty('nativeui.forceJava')
 	testLogging {
 		events 'passed', 'skipped', 'failed'
 		exceptionFormat 'full'

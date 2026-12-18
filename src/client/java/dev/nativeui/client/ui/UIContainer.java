@@ -262,11 +262,15 @@ public class UIContainer extends UIComponent {
 		if (parent == null && focusOwner != null && !focusOwner.isMouseOver(mx, my)) {
 			setFocusOwner(null);  // clicking anywhere else gives focus up
 		}
+		boolean right = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 		for (int i = children.size() - 1; i >= 0; i--) {
 			UIComponent c = children.get(i);
-			if (c.visible && c.enabled && c.isMouseOver(mx, my) && c.mouseClicked(mx, my, button)) return true;
+			if (!c.visible || !c.enabled || !c.isMouseOver(mx, my)) continue;
+			if (c.mouseClicked(mx, my, button)) return true;
+			// Children had their chance (containers check their own children first), so the innermost menu wins.
+			if (right && c.openContextMenu((float) mx, (float) my, false)) return true;
 		}
-		return false;
+		return parent == null && right && isMouseOver(mx, my) && openContextMenu((float) mx, (float) my, false);
 	}
 
 	@Override
@@ -315,7 +319,18 @@ public class UIContainer extends UIComponent {
 	@Override
 	public boolean keyPressed(int key, int scancode, int modifiers) {
 		if (parent == null) {
+			for (int i = popups.size() - 1; i >= 0; i--) {
+				if (popups.get(i).keyPressed(key, scancode, modifiers)) return true;
+			}
+		}
+		if (parent == null) {
 			UIComponent f = focusOwner;
+			boolean menuKey = key == GLFW.GLFW_KEY_MENU || (key == GLFW.GLFW_KEY_F10 && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+			if (menuKey && f != null && f.visible && f.enabled) {
+				for (UIComponent c = f; c != null; c = c.parent) {  // the focused component's menu, or its nearest ancestor's
+					if (c.openContextMenu(f.x + 4f, f.y + f.height, true)) return true;
+				}
+			}
 			if (f != null && f.visible && f.enabled && f.keyPressed(key, scancode, modifiers)) return true;
 			if (key == GLFW.GLFW_KEY_TAB && focusNext((modifiers & GLFW.GLFW_MOD_SHIFT) != 0)) return true;
 		}
@@ -328,6 +343,9 @@ public class UIContainer extends UIComponent {
 	@Override
 	public boolean charTyped(int codepoint, int modifiers) {
 		if (parent == null) {
+			for (int i = popups.size() - 1; i >= 0; i--) {
+				if (popups.get(i).charTyped(codepoint, modifiers)) return true;
+			}
 			UIComponent f = focusOwner;
 			if (f != null && f.visible && f.enabled && f.charTyped(codepoint, modifiers)) return true;
 		}

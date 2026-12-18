@@ -53,12 +53,38 @@ enum AnimField : int {
     A_DAMPING,       // spring c
     A_MASS,          // spring m
     A_PRECISION,     // spring rest threshold
-    A_FLAGS,         // bit 0: settled
+    A_FLAGS,         // bit 0: settled, bit 1: decay is bounded by [A_MIN, A_MAX]
+    A_MIN,           // decay lower bound
+    A_MAX,           // decay upper bound
 };
-constexpr int MODE_FREE = 0, MODE_TWEEN = 1, MODE_SPRING = 2;
-constexpr int FLAG_SETTLED = 1;
+// Fields 9..12 are mode parameters. Spring: stiffness, damping, mass, precision.
+// Tween with easing EASE_CUSTOM_BEZIER: the curve's x1, y1, x2, y2.
+// Decay: the spring that pulls the value back to a bound it overshot (A_DURATION holds the
+// time constant). Gravity: acceleration, restitution, (unused), precision.
+constexpr int A_BEZIER_X1 = A_STIFFNESS, A_BEZIER_Y1 = A_DAMPING, A_BEZIER_X2 = A_MASS, A_BEZIER_Y2 = A_PRECISION;
+constexpr int A_GRAVITY = A_STIFFNESS, A_RESTITUTION = A_DAMPING;
+constexpr int MODE_FREE = 0, MODE_TWEEN = 1, MODE_SPRING = 2, MODE_DECAY = 3, MODE_GRAVITY = 4;
+constexpr int FLAG_SETTLED = 1, FLAG_BOUNDED = 2;
+constexpr int EASE_CUSTOM_BEZIER = -1;
 
 void tickAnimations(float* state, int slots, float dt);
+
+// ---------------------------------------------------------------- splines
+// Keyframe curves: values at strictly increasing times, sampled at arbitrary query times
+// (clamped to the first / last key). ease, if not null, holds a cubic-bezier (x1, y1, x2, y2)
+// per segment that remaps the segment's local time before interpolation.
+enum KeyframeKind : int { KEYS_LINEAR = 0, KEYS_CATMULL_ROM = 1, KEYS_MONOTONE = 2, KEYS_STEP = 3 };
+void sampleKeyframes(int kind, const float* times, const float* values, int n, const float* ease, const float* queries,
+                     float* out, int count);
+
+// 2D paths flattened into samples of (x, y, cumulative length), samplesPerSegment per segment.
+// LINEAR and CATMULL_ROM (centripetal) pass through every point and may be closed; BEZIER takes a
+// chain of cubic segments (n = 3k + 1 points: on-curve, control, control, on-curve, ...).
+enum PathKind : int { PATH_LINEAR = 0, PATH_CATMULL_ROM = 1, PATH_BEZIER = 2 };
+constexpr int MAX_PATH_POINTS = 4096;
+int pathSegments(int kind, int n, bool closed);
+// Returns the number of samples (segments * samplesPerSegment + 1); writes at most capacity of them.
+int flattenPath(int kind, const float* points, int n, bool closed, int samplesPerSegment, float* out, int capacity);
 
 // ---------------------------------------------------------------- colour
 enum ColorSpace : int { SPACE_SRGB = 0, SPACE_LINEAR = 1, SPACE_OKLAB = 2, SPACE_OKLCH = 3 };

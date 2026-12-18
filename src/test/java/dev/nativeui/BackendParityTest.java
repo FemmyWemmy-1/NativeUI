@@ -159,6 +159,80 @@ class BackendParityTest {
 	}
 
 	@Test
+	void physics() {
+		// bezier tween, unbounded decay, bounded decay (rubber band), gravity, gravity with an upward toss
+		float[] a = new float[16 * 5], b = new float[16 * 5];
+		for (float[] s : new float[][]{a, b}) {
+			int o = 0;
+			s[o] = 1; s[o + 1] = 0; s[o + 3] = 5; s[o + 4] = 0; s[o + 6] = 0.6f; s[o + 8] = -1;
+			s[o + 9] = 0.34f; s[o + 10] = 1.56f; s[o + 11] = 0.64f; s[o + 12] = 1f;
+			o = 16;
+			s[o] = 3; s[o + 1] = 10; s[o + 2] = 400; s[o + 6] = 0.325f; s[o + 9] = 260; s[o + 10] = 30; s[o + 11] = 1; s[o + 12] = 0.01f;
+			s[o + 14] = Float.NEGATIVE_INFINITY; s[o + 15] = Float.POSITIVE_INFINITY;
+			o = 32;
+			s[o] = 3; s[o + 1] = 50; s[o + 2] = 900; s[o + 6] = 0.5f; s[o + 9] = 260; s[o + 10] = 30; s[o + 11] = 1; s[o + 12] = 0.01f;
+			s[o + 13] = 2; s[o + 14] = 0; s[o + 15] = 100;
+			o = 48;
+			s[o] = 4; s[o + 1] = 0; s[o + 3] = 1; s[o + 4] = 0; s[o + 9] = 12; s[o + 10] = 0.6f; s[o + 12] = 0.001f;
+			o = 64;
+			s[o] = 4; s[o + 1] = 0; s[o + 2] = -3; s[o + 3] = 0; s[o + 4] = 0; s[o + 9] = 9; s[o + 10] = 0.4f; s[o + 12] = 0.001f;
+		}
+		for (int i = 0; i < 240; i++) {
+			float dt = (i % 7 == 0) ? 0.1f : 1 / 60f;  // include long frames
+			nat.tickAnimations(a, 5, dt);
+			java.tickAnimations(b, 5, dt);
+			for (int k = 0; k < a.length; k++) assertEquals(b[k], a[k], 2e-3f, "field " + k + " frame " + i);
+		}
+		assertEquals(5f, a[1], 1e-6f);
+		assertEquals(10f + 400f * 0.325f, a[17], 0.05f);   // decay rests at x0 + v0 * tau
+		assertEquals(100f, a[33], 0.05f);                   // rubber-banded back to the bound
+		assertEquals(1f, a[49], 0f);                        // gravity rests on the target
+		assertEquals(0f, a[65], 0f);
+	}
+
+	@Test
+	void splines() {
+		Random r = new Random(5);
+		for (int kind = 0; kind < 4; kind++) {
+			for (int round = 0; round < 20; round++) {
+				int n = 1 + r.nextInt(8);
+				float[] t = new float[n], v = new float[n], ease = new float[4 * Math.max(0, n - 1)];
+				float time = r.nextFloat() * 50;
+				for (int i = 0; i < n; i++) {
+					t[i] = time;
+					time += (i == 2 && round % 5 == 0) ? 0f : 1 + r.nextFloat() * 100;  // a zero-length segment now and then
+					v[i] = (r.nextFloat() - 0.5f) * 200;
+				}
+				for (int i = 0; i < ease.length; i += 4) {
+					ease[i] = r.nextFloat(); ease[i + 1] = r.nextFloat() * 2 - 0.5f; ease[i + 2] = r.nextFloat(); ease[i + 3] = r.nextFloat();
+				}
+				float[] q = new float[200];
+				for (int i = 0; i < q.length; i++) q[i] = -20 + r.nextFloat() * (time + 40);
+				float[] oa = new float[q.length], ob = new float[q.length];
+				float[] e = round % 2 == 0 ? null : ease;
+				nat.sampleKeyframes(kind, t, v, n, e, q, oa, q.length);
+				java.sampleKeyframes(kind, t, v, n, e, q, ob, q.length);
+				for (int i = 0; i < q.length; i++) assertEquals(ob[i], oa[i], 1e-3f, "kind " + kind + " query " + q[i]);
+			}
+		}
+		for (int kind = 0; kind < 3; kind++) {
+			for (int round = 0; round < 20; round++) {
+				int n = kind == 2 ? 1 + 3 * (1 + r.nextInt(4)) : 1 + r.nextInt(9);
+				float[] pts = new float[2 * n];
+				for (int i = 0; i < pts.length; i++) pts[i] = r.nextFloat() * 300;
+				if (n > 2 && round % 4 == 0) { pts[2] = pts[0]; pts[3] = pts[1]; }  // coincident points
+				boolean closed = round % 3 == 0;
+				int per = 1 + r.nextInt(20);
+				float[] oa = new float[3 * 2000], ob = new float[3 * 2000];
+				int ca = nat.flattenPath(kind, pts, n, closed, per, oa);
+				int cb = java.flattenPath(kind, pts, n, closed, per, ob);
+				assertEquals(cb, ca);
+				for (int i = 0; i < 3 * Math.min(ca, 2000); i++) assertEquals(ob[i], oa[i], 2e-3f, "path kind " + kind + " index " + i);
+			}
+		}
+	}
+
+	@Test
 	void blur() {
 		Random rnd = new Random(7);
 		int w = 37, h = 23;

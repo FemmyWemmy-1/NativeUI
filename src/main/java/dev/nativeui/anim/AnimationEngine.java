@@ -15,8 +15,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public final class AnimationEngine {
 	public static final int STRIDE = 16;
 	static final int MODE = 0, VALUE = 1, VELOCITY = 2, TARGET = 3, FROM = 4, ELAPSED = 5, DURATION = 6,
-			DELAY = 7, EASING = 8, STIFFNESS = 9, DAMPING = 10, MASS = 11, PRECISION = 12, FLAGS = 13;
-	static final int MODE_TWEEN = 1, MODE_SPRING = 2;
+			DELAY = 7, EASING = 8, STIFFNESS = 9, DAMPING = 10, MASS = 11, PRECISION = 12, FLAGS = 13, MIN = 14, MAX = 15;
+	static final int MODE_TWEEN = 1, MODE_SPRING = 2, MODE_DECAY = 3, MODE_GRAVITY = 4;
+	static final int FLAG_BOUNDED = 2, EASE_CUSTOM_BEZIER = -1;
 
 	private static final AnimationEngine INSTANCE = new AnimationEngine();
 

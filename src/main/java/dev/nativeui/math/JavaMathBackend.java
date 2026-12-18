@@ -14,7 +14,9 @@ public final class JavaMathBackend implements MathBackend {
 	static final int STRIDE = 16;
 	static final int A_MODE = 0, A_VALUE = 1, A_VELOCITY = 2, A_TARGET = 3, A_FROM = 4, A_ELAPSED = 5,
 			A_DURATION = 6, A_DELAY = 7, A_EASING = 8, A_STIFFNESS = 9, A_DAMPING = 10, A_MASS = 11,
-			A_PRECISION = 12, A_FLAGS = 13;
+			A_PRECISION = 12, A_FLAGS = 13, A_MIN = 14, A_MAX = 15;
+	static final int MODE_SPRING = 2, MODE_DECAY = 3, MODE_GRAVITY = 4;
+	static final int FLAG_SETTLED = 1, FLAG_BOUNDED = 2, EASE_CUSTOM_BEZIER = -1;
 
 	@Override
 	public String name() {
@@ -138,8 +140,281 @@ public final class JavaMathBackend implements MathBackend {
 				dt = -left;
 			}
 			if (mode == 1) stepTween(state, o, dt);
-			else if (mode == 2) stepSpring(state, o, dt);
+			else if (mode == MODE_SPRING) stepSpring(state, o, dt);
+			else if (mode == MODE_DECAY) stepDecay(state, o, dt);
+			else if (mode == MODE_GRAVITY) stepGravity(state, o, dt);
 		}
+	}
+
+	private static void springToBound(float[] s, int o, double bound) {
+		s[o + A_MODE] = MODE_SPRING;
+		s[o + A_TARGET] = (float) bound;
+		s[o + A_FLAGS] = 0f;
+	}
+
+	private static void stepDecay(float[] s, int o, double dt) {
+		double tau = s[o + A_DURATION] > 0f ? s[o + A_DURATION] : 0.325;
+		boolean bounded = (((int) s[o + A_FLAGS]) & FLAG_BOUNDED) != 0;
+		double lo = s[o + A_MIN], hi = s[o + A_MAX];
+		double x0 = s[o + A_VALUE], v0 = s[o + A_VELOCITY];
+		double precision = s[o + A_PRECISION] > 0f ? s[o + A_PRECISION] : 1e-3;
+		if (bounded && (x0 < lo || x0 > hi)) {
+			springToBound(s, o, x0 < lo ? lo : hi);
+			stepSpring(s, o, dt);
+			return;
+		}
+		double e = Math.exp(-dt / tau);
+		double x = x0 + v0 * tau * (1.0 - e);
+		double v = v0 * e;
+		if (bounded && (x < lo || x > hi)) {
+			double b = x < lo ? lo : hi;
+			double r = 1.0 - (b - x0) / (v0 * tau);
+			double tHit = r > 0.0 ? -tau * Math.log(r) : dt;
+			tHit = Math.min(Math.max(tHit, 0.0), dt);
+			s[o + A_VALUE] = (float) b;
+			s[o + A_VELOCITY] = (float) (v0 * Math.exp(-tHit / tau));
+			springToBound(s, o, b);
+			stepSpring(s, o, dt - tHit);
+			return;
+		}
+		double rest = x + v * tau;
+		if (bounded) rest = Math.min(Math.max(rest, lo), hi);
+		float flags = bounded ? FLAG_BOUNDED : 0f;
+		s[o + A_TARGET] = (float) rest;
+		if (Math.abs(v) < precision) {
+			s[o + A_VALUE] = (float) rest;
+			s[o + A_VELOCITY] = 0f;
+			s[o + A_FLAGS] = flags + FLAG_SETTLED;
+		} else {
+			s[o + A_VALUE] = (float) x;
+			s[o + A_VELOCITY] = (float) v;
+			s[o + A_FLAGS] = flags;
+		}
+	}
+
+	private static void stepGravity(float[] s, int o, double dt) {
+		double g = s[o + A_STIFFNESS] > 0f ? s[o + A_STIFFNESS] : 9.0;
+		double e = Math.min(Math.max((double) s[o + A_DAMPING], 0.0), 0.98);
+		double precision = s[o + A_PRECISION] > 0f ? s[o + A_PRECISION] : 1e-3;
+		double target = s[o + A_TARGET];
+		double dir = target > s[o + A_FROM] ? 1.0 : (target < s[o + A_FROM] ? -1.0 : 0.0);
+		if (dir == 0.0) {
+			dir = s[o + A_VALUE] < target ? 1.0 : (s[o + A_VALUE] > target ? -1.0 : (s[o + A_VELOCITY] > 0f ? -1.0 : 1.0));
+		}
+		double d = Math.max(0.0, (target - s[o + A_VALUE]) * dir);
+		double u = s[o + A_VELOCITY] * dir;
+		double restSpeed = Math.sqrt(2.0 * g * precision);
+		double left = dt;
+		boolean settled = false;
+		for (int bounce = 0; bounce < 64; bounce++) {
+			double tHit = (-u + Math.sqrt(u * u + 2.0 * g * d)) / g;
+			if (tHit > left) {
+				d -= u * left + 0.5 * g * left * left;
+				u += g * left;
+				left = 0.0;
+				break;
+			}
+			left -= tHit;
+			u = -e * (u + g * tHit);
+			d = 0.0;
+			if (-u < restSpeed) {
+				settled = true;
+				break;
+			}
+		}
+		if (settled || left > 0.0) {
+			s[o + A_VALUE] = (float) target;
+			s[o + A_VELOCITY] = 0f;
+			s[o + A_FLAGS] = FLAG_SETTLED;
+		} else {
+			s[o + A_VALUE] = (float) (target - Math.max(0.0, d) * dir);
+			s[o + A_VELOCITY] = (float) (u * dir);
+			s[o + A_FLAGS] = 0f;
+		}
+	}
+
+	// ------------------------------------------------------------------ splines
+
+	private static double slope(float[] t, float[] v, int a, int b) {
+		double h = (double) t[b] - t[a];
+		return h > 0.0 ? ((double) v[b] - v[a]) / h : 0.0;
+	}
+
+	private static double[] tangents(int kind, float[] t, float[] v, int n) {
+		double[] m = new double[n];
+		if (n < 2) return m;
+		if (kind == 1) {
+			m[0] = slope(t, v, 0, 1);
+			m[n - 1] = slope(t, v, n - 2, n - 1);
+			for (int i = 1; i < n - 1; i++) m[i] = slope(t, v, i - 1, i + 1);
+			return m;
+		}
+		double[] delta = new double[n - 1];
+		for (int i = 0; i < n - 1; i++) delta[i] = slope(t, v, i, i + 1);
+		m[0] = delta[0];
+		m[n - 1] = delta[n - 2];
+		for (int i = 1; i < n - 1; i++) {
+			m[i] = (delta[i - 1] * delta[i] <= 0.0) ? 0.0 : (delta[i - 1] + delta[i]) * 0.5;
+		}
+		for (int i = 0; i < n - 1; i++) {
+			if (delta[i] == 0.0) {
+				m[i] = 0.0;
+				m[i + 1] = 0.0;
+				continue;
+			}
+			double a = m[i] / delta[i], b = m[i + 1] / delta[i];
+			double sq = a * a + b * b;
+			if (sq > 9.0) {
+				double tau = 3.0 / Math.sqrt(sq);
+				m[i] = tau * a * delta[i];
+				m[i + 1] = tau * b * delta[i];
+			}
+		}
+		return m;
+	}
+
+	@Override
+	public void sampleKeyframes(int kind, float[] times, float[] values, int n, float[] ease, float[] queries, float[] out, int count) {
+		if (count <= 0 || n < 0) return;
+		if (times.length < n || values.length < n || queries.length < count || out.length < count
+				|| (ease != null && ease.length < 4 * Math.max(0, n - 1))) {
+			throw new IllegalArgumentException("array too short");
+		}
+		if (n == 0) {
+			Arrays.fill(out, 0, count, 0f);
+			return;
+		}
+		double[] m = (kind == 1 || kind == 2) ? tangents(kind, times, values, n) : null;
+		for (int k = 0; k < count; k++) {
+			double q = queries[k];
+			if (n == 1 || !(q > times[0])) {
+				out[k] = values[0];
+				continue;
+			}
+			if (q >= times[n - 1]) {
+				out[k] = values[n - 1];
+				continue;
+			}
+			int lo = 0, hi = n - 1;
+			while (hi - lo > 1) {
+				int mid = (lo + hi) >>> 1;
+				if (times[mid] <= q) lo = mid;
+				else hi = mid;
+			}
+			double h = (double) times[hi] - times[lo];
+			if (!(h > 0.0)) {
+				out[k] = values[hi];
+				continue;
+			}
+			double u = (q - times[lo]) / h;
+			if (ease != null) u = cubicBezier(ease[4 * lo], ease[4 * lo + 1], ease[4 * lo + 2], ease[4 * lo + 3], u);
+			double v0 = values[lo], v1 = values[hi];
+			double r;
+			switch (kind) {
+				case 3 -> r = u >= 1.0 ? v1 : v0;
+				case 1, 2 -> {
+					double u2 = u * u, u3 = u2 * u;
+					double h00 = 2.0 * u3 - 3.0 * u2 + 1.0, h10 = u3 - 2.0 * u2 + u;
+					double h01 = -2.0 * u3 + 3.0 * u2, h11 = u3 - u2;
+					r = h00 * v0 + h10 * h * m[lo] + h01 * v1 + h11 * h * m[hi];
+				}
+				default -> r = v0 + (v1 - v0) * u;
+			}
+			out[k] = (float) r;
+		}
+	}
+
+	private static double knot(double ax, double ay, double bx, double by) {
+		double dx = bx - ax, dy = by - ay;
+		return Math.max(Math.pow(dx * dx + dy * dy, 0.25), 1e-4);
+	}
+
+	private static int pathSegments(int kind, int n, boolean closed) {
+		if (n < 2) return 0;
+		if (kind == 2) return (n - 1) / 3;
+		return closed && n > 2 ? n : n - 1;
+	}
+
+	@Override
+	public int flattenPath(int kind, float[] points, int n, boolean closed, int samplesPerSegment, float[] out) {
+		if (n <= 0) return 0;
+		n = Math.min(n, NativeMath.MAX_PATH_POINTS);
+		if (points.length < 2 * n) throw new IllegalArgumentException("array too short");
+		int capacity = out.length / 3;
+		int segments = pathSegments(kind, n, closed);
+		if (segments <= 0) {
+			if (n == 1 && capacity >= 1) {
+				out[0] = points[0];
+				out[1] = points[1];
+				out[2] = 0f;
+			}
+			return n == 1 ? 1 : 0;
+		}
+		int per = Math.min(Math.max(samplesPerSegment, 1), 1024);
+		boolean wrap = closed && kind != 2 && n > 2;
+		int total = segments * per + 1;
+		double length = 0.0, prevX = 0.0, prevY = 0.0;
+		double[] p0 = new double[2], p1 = new double[2], p2 = new double[2], p3 = new double[2];
+		for (int k = 0; k < total; k++) {
+			int seg = Math.min(k / per, segments - 1);
+			double u = (double) (k - seg * per) / per;
+			double px, py;
+			if (kind == 2) {
+				int b = seg * 3;
+				pt(points, n, wrap, b, p0);
+				pt(points, n, wrap, b + 1, p1);
+				pt(points, n, wrap, b + 2, p2);
+				pt(points, n, wrap, b + 3, p3);
+				double v = 1.0 - u;
+				double w0 = v * v * v, w1 = 3.0 * v * v * u, w2 = 3.0 * v * u * u, w3 = u * u * u;
+				px = w0 * p0[0] + w1 * p1[0] + w2 * p2[0] + w3 * p3[0];
+				py = w0 * p0[1] + w1 * p1[1] + w2 * p2[1] + w3 * p3[1];
+			} else if (kind == 1) {
+				pt(points, n, wrap, seg, p1);
+				pt(points, n, wrap, seg + 1, p2);
+				if (seg > 0 || wrap) pt(points, n, wrap, seg - 1, p0);
+				else { p0[0] = 2.0 * p1[0] - p2[0]; p0[1] = 2.0 * p1[1] - p2[1]; }
+				if (seg + 2 < n || wrap) pt(points, n, wrap, seg + 2, p3);
+				else { p3[0] = 2.0 * p2[0] - p1[0]; p3[1] = 2.0 * p2[1] - p1[1]; }
+				double t0 = 0.0, t1 = t0 + knot(p0[0], p0[1], p1[0], p1[1]);
+				double t2 = t1 + knot(p1[0], p1[1], p2[0], p2[1]), t3 = t2 + knot(p2[0], p2[1], p3[0], p3[1]);
+				double t = t1 + (t2 - t1) * u;
+				double a1x = lerpW(p0[0], p1[0], t0, t1, t), a1y = lerpW(p0[1], p1[1], t0, t1, t);
+				double a2x = lerpW(p1[0], p2[0], t1, t2, t), a2y = lerpW(p1[1], p2[1], t1, t2, t);
+				double a3x = lerpW(p2[0], p3[0], t2, t3, t), a3y = lerpW(p2[1], p3[1], t2, t3, t);
+				double b1x = lerpW(a1x, a2x, t0, t2, t), b1y = lerpW(a1y, a2y, t0, t2, t);
+				double b2x = lerpW(a2x, a3x, t1, t3, t), b2y = lerpW(a2y, a3y, t1, t3, t);
+				px = lerpW(b1x, b2x, t1, t2, t);
+				py = lerpW(b1y, b2y, t1, t2, t);
+			} else {
+				pt(points, n, wrap, seg, p0);
+				pt(points, n, wrap, seg + 1, p1);
+				px = p0[0] + (p1[0] - p0[0]) * u;
+				py = p0[1] + (p1[1] - p0[1]) * u;
+			}
+			if (k > 0) length += Math.hypot(px - prevX, py - prevY);
+			prevX = px;
+			prevY = py;
+			if (k < capacity) {
+				out[3 * k] = (float) px;
+				out[3 * k + 1] = (float) py;
+				out[3 * k + 2] = (float) length;
+			}
+		}
+		return total;
+	}
+
+	private static void pt(float[] points, int n, boolean wrap, int i, double[] out) {
+		if (wrap) i = ((i % n) + n) % n;
+		out[0] = points[2 * i];
+		out[1] = points[2 * i + 1];
+	}
+
+	/** Same as the native lerp(a, b, ta, tb, t) on one coordinate. */
+	private static double lerpW(double a, double b, double ta, double tb, double t) {
+		double span = tb - ta;
+		double wa = (tb - t) / span, wb = (t - ta) / span;
+		return a * wa + b * wb;
 	}
 
 	private void stepTween(float[] s, int o, double dt) {
@@ -153,7 +428,10 @@ public final class JavaMathBackend implements MathBackend {
 			s[o + A_FLAGS] = 1f;
 		} else {
 			double from = s[o + A_FROM];
-			double eased = ease((int) s[o + A_EASING], t);
+			int easing = (int) s[o + A_EASING];
+			double eased = easing == EASE_CUSTOM_BEZIER
+					? cubicBezier(s[o + A_STIFFNESS], s[o + A_DAMPING], s[o + A_MASS], s[o + A_PRECISION], t)
+					: ease(easing, t);
 			s[o + A_VALUE] = (float) (from + ((double) s[o + A_TARGET] - from) * eased);
 			s[o + A_FLAGS] = 0f;
 		}

@@ -14,6 +14,12 @@ public final class GlassStyle {
 			new Shadow(0x44000000, 20, 0, 0, 6), BackdropBlur.Level.MEDIUM);
 	public static final GlassStyle FROSTED = new GlassStyle(0x70DDE5F2, 0x58B8C4D8, 12f, 0xB0FFFFFF, 0x30FFFFFF, 1f, 0.22f,
 			new Shadow(0x50000000, 24, 0, 0, 10), BackdropBlur.Level.HEAVY);
+	/**
+	 * Floating surfaces such as menus and dropdown lists: nearly opaque so they read over
+	 * anything, and without backdrop blur, which would show the world through the panel below.
+	 */
+	public static final GlassStyle MENU = new GlassStyle(0xF61C2130, 0xF6131722, 8f, 0x55FFFFFF, 0x14FFFFFF, 1f, 0.08f,
+			new Shadow(0x90000000, 18, 0, 0, 6));
 	public static final GlassStyle CHIP = new GlassStyle(0x30FFFFFF, 0x18FFFFFF, 6f, 0x50FFFFFF, 0x10FFFFFF, 1f, 0.12f,
 			new Shadow(0x30000000, 8, 0, 0, 2));
 

@@ -11,8 +11,8 @@ import dev.nativeui.client.render.UIRenderer;
  * and a click elsewhere is offered to {@link #clickedOutside} before the tree sees it. While the
  * mouse is over a popup, the components under it do not show hover.
  *
- * <p>Keyboard input is not routed to popups. The component that owns a popup normally holds
- * focus and handles keys for it.
+ * <p>Keys go to the popups first, topmost first, then to the focused component. A popup that
+ * leaves keys to its owner (like a dropdown list, whose field holds focus) returns false.
  */
 public abstract class Popup {
 	UIContainer host;
@@ -62,6 +62,14 @@ public abstract class Popup {
 	/** Scrolling over the popup. It is consumed whatever this returns. */
 	public boolean mouseScrolled(double mx, double my, double sx, double sy) {
 		return true;
+	}
+
+	public boolean keyPressed(int key, int scancode, int modifiers) {
+		return false;
+	}
+
+	public boolean charTyped(int codepoint, int modifiers) {
+		return false;
 	}
 
 	/** Called when the popup leaves its host (finished, or the tree was disposed). */

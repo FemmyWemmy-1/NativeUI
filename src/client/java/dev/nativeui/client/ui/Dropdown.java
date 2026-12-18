@@ -49,9 +49,7 @@ public class Dropdown<T> extends UIComponent {
 	private static final float ROW_H = 17f, LIST_PAD = 3f, GAP = 3f, CHEVRON_SPACE = 14f, CHECK_SPACE = 14f;
 	private static final GlassStyle BASE = GlassStyle.CHIP.withTint(0x26FFFFFF, 0x14FFFFFF).withSheen(0.06f);
 	private static final GlassStyle FOCUSED = GlassStyle.CHIP.withTint(0x36FFFFFF, 0x20FFFFFF).withSheen(0.10f);
-	/** Opaque enough to read over anything; no backdrop blur, which would show the world through the panel below. */
-	private static final GlassStyle LIST = new GlassStyle(0xF61C2130, 0xF6131722, 8f, 0x55FFFFFF, 0x14FFFFFF, 1f, 0.08f,
-			new Shadow(0x90000000, 18, 0, 0, 6));
+	private static final GlassStyle LIST = GlassStyle.MENU;
 
 	private final List<T> options = new ArrayList<>();
 	private final List<String> labels = new ArrayList<>();
