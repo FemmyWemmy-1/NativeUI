@@ -7,6 +7,8 @@ import dev.nativeui.layout.FlexSolver;
 import dev.nativeui.layout.Insets;
 import dev.nativeui.layout.Justify;
 
+import org.lwjgl.glfw.GLFW;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -20,6 +22,7 @@ public class UIContainer extends UIComponent {
 	protected float gap = 4f;
 	protected Insets padding = Insets.NONE;
 	private final FlexSolver solver = new FlexSolver();
+	private UIComponent focusOwner;  // only used on the root container
 
 	public static UIContainer column() {
 		return new UIContainer().direction(FlexDirection.COLUMN);
@@ -39,9 +42,54 @@ public class UIContainer extends UIComponent {
 
 	public UIContainer remove(UIComponent c) {
 		if (children.remove(c)) {
+			UIContainer root = root();
+			UIComponent f = root.focusOwner;
+			for (UIComponent p = f; p != null; p = p.parent) {
+				if (p == c) {
+					root.setFocusOwner(null);  // the focused component left the tree
+					break;
+				}
+			}
 			c.parent = null;
 		}
 		return this;
+	}
+
+	// ------------------------------------------------------------------ focus (root only)
+
+	public UIComponent focusOwner() {
+		return parent == null ? focusOwner : root().focusOwner();
+	}
+
+	public void setFocusOwner(UIComponent c) {
+		if (parent != null) {
+			root().setFocusOwner(c);
+			return;
+		}
+		if (c == focusOwner) return;
+		UIComponent old = focusOwner;
+		focusOwner = c;
+		if (old != null) old.onFocusChanged(false);
+		if (c != null) c.onFocusChanged(true);
+	}
+
+	/** Moves focus to the next (or previous) focusable component in tree order. Returns false if there is none. */
+	public boolean focusNext(boolean backwards) {
+		List<UIComponent> all = new ArrayList<>();
+		root().collectFocusable(all);
+		if (all.isEmpty()) return false;
+		int i = all.indexOf(focusOwner());
+		int next = i < 0 ? (backwards ? all.size() - 1 : 0) : Math.floorMod(i + (backwards ? -1 : 1), all.size());
+		all.get(next).requestFocus();
+		return true;
+	}
+
+	private void collectFocusable(List<UIComponent> out) {
+		for (UIComponent c : children) {
+			if (!c.visible || !c.enabled) continue;
+			if (c.isFocusable()) out.add(c);
+			if (c instanceof UIContainer container) container.collectFocusable(out);
+		}
 	}
 
 	public List<UIComponent> children() {
@@ -150,6 +198,9 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean mouseClicked(double mx, double my, int button) {
+		if (parent == null && focusOwner != null && !focusOwner.isMouseOver(mx, my)) {
+			setFocusOwner(null);  // clicking anywhere else gives focus up
+		}
 		for (int i = children.size() - 1; i >= 0; i--) {
 			UIComponent c = children.get(i);
 			if (c.visible && c.enabled && c.isMouseOver(mx, my) && c.mouseClicked(mx, my, button)) return true;
@@ -187,6 +238,11 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean keyPressed(int key, int scancode, int modifiers) {
+		if (parent == null) {
+			UIComponent f = focusOwner;
+			if (f != null && f.visible && f.enabled && f.keyPressed(key, scancode, modifiers)) return true;
+			if (key == GLFW.GLFW_KEY_TAB && focusNext((modifiers & GLFW.GLFW_MOD_SHIFT) != 0)) return true;
+		}
 		for (UIComponent c : children) {
 			if (c.visible && c.enabled && c.keyPressed(key, scancode, modifiers)) return true;
 		}
@@ -195,6 +251,10 @@ public class UIContainer extends UIComponent {
 
 	@Override
 	public boolean charTyped(int codepoint, int modifiers) {
+		if (parent == null) {
+			UIComponent f = focusOwner;
+			if (f != null && f.visible && f.enabled && f.charTyped(codepoint, modifiers)) return true;
+		}
 		for (UIComponent c : children) {
 			if (c.visible && c.enabled && c.charTyped(codepoint, modifiers)) return true;
 		}

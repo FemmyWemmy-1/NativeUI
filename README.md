@@ -36,8 +36,13 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
   animate away. HUD cards resize themselves on springs when their content changes. You can also
   write custom `Overlay`s, drawn on the HUD and/or above any screen.
 - **Components.** `GlassPanel`, `GlassButton` (with hover lift, press squash and a ripple),
-  `Toggle`, `Slider`, `ProgressBar`, `ProgressRing`, `Spinner`, `Label`, `Separator` and
-  `Spacer`. `NativeUIScreen` hosts them and opens and closes with a spring zoom and fade.
+  `Toggle`, `Slider`, `ProgressBar`, `ProgressRing`, `Spinner`, `Label`, `Separator`,
+  `Spacer` and `TextField`. `NativeUIScreen` hosts them and opens and closes with a spring zoom
+  and fade.
+- **Text input.** `TextField` is a glass input with an animated focus ring, a floating label, a
+  smooth caret, selection, undo/redo, the clipboard, word-wise editing, horizontal scrolling,
+  input filters (a rejected key shakes the field), validation and a password mode. Focus moves
+  with Tab and Shift+Tab, and Escape or a click elsewhere drops it.
 - **Flexbox layout.** Direction, gap, padding, grow and shrink with min/max limits, justify and
   align. The native layout solver handles all of it.
 - **Java fallback.** If no native library ships for a platform, the same API runs on a pure-Java
@@ -189,6 +194,41 @@ which approximates a Gaussian. Panels then sample it inside their shape. Panels 
 behind the GUI, not other GUI elements, so glass nested inside glass should use a style without
 blur. `GlassStyle.CHIP`, the default for buttons, has none.
 
+### Text input
+
+```java
+TextField name = TextField.of("Server name\u2026")        // placeholder
+    .label("Name")                                       // floats above the text once focused/filled
+    .maxLength(32)                                       // in code points
+    .filter(s -> s.matches("[\\w .-]*"))                // edits that fail are refused (shake)
+    .validator(s -> s.length() >= 3)                     // failing text gets a red ring
+    .onChange(s -> preview.text(Component.literal(s)))
+    .onSubmit(s -> save(s));                             // Enter
+TextField secret = TextField.of("Token").password(true).accent(Colors.CYAN);
+
+name.text("Survival");   // set without firing onChange (clears undo history)
+name.requestFocus();     // any UIComponent can take focus once it is in a screen
+name.isValid();
+```
+
+| Key | Action |
+|---|---|
+| ←/→, Home/End (↑/↓) | move the caret; with Shift, extend the selection |
+| Ctrl+←/→ (Alt on macOS) | jump by word; Ctrl+Backspace/Delete deletes a word |
+| Ctrl+A / C / X / V | select all, copy, cut, paste (Cmd on macOS) |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo, redo (typing is grouped into one step) |
+| Enter | `onSubmit` |
+| Escape | drop focus; the screen stays open |
+| Tab / Shift+Tab | next / previous focusable component |
+| double / triple click, drag | select a word / everything / a range |
+
+Pasted text is single-line: newlines and tabs become spaces, and control characters and broken
+surrogate pairs are removed. The editing model, `dev.nativeui.text.TextEditor`, has no
+Minecraft dependencies, so it can be unit-tested or used under a different front end.
+
+Custom focusable components override `isFocusable()` and react in `onFocusChanged(boolean)`.
+While a component has focus, the screen sends it keys and typed characters first.
+
 ### Drawing directly
 
 ```java
@@ -271,7 +311,8 @@ src/main/java/dev/nativeui/ platform-independent library (no Minecraft classes)
   math/                       NativeMath facade, native + Java backends, QuadBuffer
   anim/                       AnimationEngine, AnimatedFloat, AnimatedColor, Easing, SpringConfig
   layout/                     FlexSolver and layout enums
-  text/                       FontFace (native fonts), FontDownloader, FontRequest, FontProvider
+  text/                       FontFace (native fonts), FontDownloader, FontRequest, FontProvider,
+                              TextEditor (text-field editing model)
 src/client/java/dev/nativeui/client/
   render/                     UIRenderer, GlassStyle, BackdropBlur, Shadow, Radii, Colors
   text/                       Fonts, UIFont, TextStyle, TextRenderer, GlyphAtlas
@@ -280,5 +321,5 @@ src/client/java/dev/nativeui/client/
   overlay/                    OverlayManager, Notification, HudPanel
   demo/                       showcase screen and HUD
 src/main/resources/assets/nativeui/fonts/   Inter 400/600/700 (SIL Open Font License, OFL.txt)
-src/test/java/              backend parity, animation, font and downloader tests
+src/test/java/              backend parity, animation, font, downloader and text-editor tests
 ```

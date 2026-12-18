@@ -147,6 +147,43 @@ public abstract class UIComponent {
 		return mx >= x && my >= y && mx < x + width && my < y + height;
 	}
 
+	// ------------------------------------------------------------------ keyboard focus
+
+	/**
+	 * Whether this component takes keyboard focus (by click or Tab). The focused component gets
+	 * key and character events first; the root container keeps track of it.
+	 */
+	public boolean isFocusable() {
+		return false;
+	}
+
+	public final boolean isFocused() {
+		return root().focusOwner() == this;
+	}
+
+	/** Makes this the focused component of its tree. */
+	public void requestFocus() {
+		root().setFocusOwner(this);
+	}
+
+	/** Gives focus up if this component has it. */
+	public void blur() {
+		UIContainer root = root();
+		if (root.focusOwner() == this) root.setFocusOwner(null);
+	}
+
+	/** Called when this component gains or loses keyboard focus. */
+	protected void onFocusChanged(boolean focused) {
+	}
+
+	/** The top of this component's tree (itself if it is a parentless container). */
+	public UIContainer root() {
+		UIComponent c = this;
+		while (c.parent != null) c = c.parent;
+		if (c instanceof UIContainer container) return container;
+		throw new IllegalStateException(this + " is not inside a UIContainer");
+	}
+
 	// ------------------------------------------------------------------ input (GUI coordinates)
 
 	public boolean mouseClicked(double mx, double my, int button) {
