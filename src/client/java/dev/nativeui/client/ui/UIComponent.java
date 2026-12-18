@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 
+import java.util.function.Supplier;
+
 /**
  * Base class of every NativeUI widget.
  *
@@ -24,6 +26,7 @@ public abstract class UIComponent {
 	protected boolean hovered;
 	protected boolean pressed;
 	protected UIContainer parent;
+	protected Supplier<ContextMenu> contextMenu;
 
 	protected final AnimatedFloat hover = AnimatedFloat.spring(0f, SpringConfig.SNAPPY);
 	protected final AnimatedFloat press = AnimatedFloat.spring(0f, SpringConfig.SNAPPY);
@@ -83,6 +86,25 @@ public abstract class UIComponent {
 	public <T extends UIComponent> T enabled(boolean e) {
 		enabled = e;
 		return self();
+	}
+
+	/**
+	 * A menu shown when this component is right-clicked (or, while it has focus, on the Menu key
+	 * or Shift+F10). The supplier runs each time, so the menu can reflect the current state.
+	 * The innermost component with a menu wins.
+	 */
+	public <T extends UIComponent> T contextMenu(Supplier<ContextMenu> menu) {
+		contextMenu = menu;
+		return self();
+	}
+
+	/** Opens this component's context menu at a point; returns false if it has none. */
+	public boolean openContextMenu(float x, float y, boolean fromKeyboard) {
+		if (contextMenu == null) return false;
+		ContextMenu menu = contextMenu.get();
+		if (menu == null) return false;
+		menu.show(this, x, y, fromKeyboard);
+		return true;
 	}
 
 	// ------------------------------------------------------------------ layout

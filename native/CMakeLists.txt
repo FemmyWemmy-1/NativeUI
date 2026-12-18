@@ -30,6 +30,7 @@ endif()
 add_library(nativeui SHARED
     src/easing.cpp
     src/animation.cpp
+    src/spline.cpp
     src/color.cpp
     src/geometry.cpp
     src/layout.cpp

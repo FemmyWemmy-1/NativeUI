@@ -72,6 +72,16 @@ public final class NativeMathBackend implements MathBackend {
 	}
 
 	@Override
+	public void sampleKeyframes(int kind, float[] times, float[] values, int n, float[] ease, float[] queries, float[] out, int count) {
+		NativeBridge.sampleKeyframes(kind, times, values, n, ease, queries, out, count);
+	}
+
+	@Override
+	public int flattenPath(int kind, float[] points, int n, boolean closed, int samplesPerSegment, float[] out) {
+		return NativeBridge.flattenPath(kind, points, n, closed, samplesPerSegment, out);
+	}
+
+	@Override
 	public int polyline(float[] params, float[] out) {
 		return NativeBridge.polyline(params, out);
 	}

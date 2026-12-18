@@ -31,14 +31,21 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
   natively from signed distance fields at real framebuffer resolution.
 - **Animation.** Springs use an exact damped-oscillator solution, so they stay stable at any
   frame rate. Tweens have 35 easing curves, including the cubic-bezier curves from Material and
-  Fluent. Colours cross-fade in OKLab. Every animation advances in **one batched native call
-  per frame**.
+  Fluent, or any custom `cubic-bezier(x1, y1, x2, y2)`. Colours cross-fade in OKLab. Every
+  animation advances in **one batched native call per frame**.
+- **Animation physics.** Besides springs and tweens there is gravity (a value drops onto its
+  target and bounces, solved exactly bounce by bounce) and inertia (`fling`: a flicked value
+  coasts to a stop and rubber-bands at bounds, like a scroll view). `Keyframes` interpolate
+  any number of values with Catmull-Rom, monotone (no overshoot), linear or step curves, with
+  an optional cubic-bezier ease per segment. `MotionPath` moves things in 2D along centripetal
+  Catmull-Rom splines or Bézier chains at constant speed, and reports the heading angle. The
+  splines are evaluated and flattened natively.
 - **Dynamic overlays.** Toast notifications slide in, stack, re-flow on springs, time out and
   animate away. HUD cards resize themselves on springs when their content changes. You can also
   write custom `Overlay`s, drawn on the HUD and/or above any screen.
 - **Components.** `GlassPanel`, `GlassButton` (with hover lift, press squash and a ripple),
   `Toggle`, `Slider`, `ProgressBar`, `ProgressRing`, `Spinner`, `Label`, `Separator`,
-  `Spacer`, `TextField` and `Dropdown`. `NativeUIScreen` hosts them and opens and closes with a
+  `Spacer`, `TextField`, `Dropdown` and `ContextMenu`. `NativeUIScreen` hosts them and opens and closes with a
   spring zoom and fade.
 - **Text input.** `TextField` is a glass input with an animated focus ring, a floating label, a
   smooth caret, selection, undo/redo, the clipboard, word-wise editing, horizontal scrolling,
@@ -50,6 +57,11 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
   Long lists scroll by wheel, scrollbar or keyboard. It supports type-ahead search, disabled
   options and the full keyboard. The list is a `Popup`: a layer above the whole component tree
   that takes clicks first, which you can also use for your own menus.
+- **Context menus.** Attach a `ContextMenu` to any component and it opens on right-click, the
+  Menu key or Shift+F10. Menus spring out of the cursor corner and flip to stay on screen. They
+  have headers, separators, keyboard-shortcut hints, check items, disabled and destructive
+  (red) items, and nested submenus. Submenus open on hover and forgive a diagonal path from the
+  parent row to the submenu. Menus support the full keyboard and type-ahead.
 - **Flexbox layout.** Direction, gap, padding, grow and shrink with min/max limits, justify and
   align. The native layout solver handles all of it.
 - **Java fallback.** If no native library ships for a platform, the same API runs on a pure-Java
@@ -268,10 +280,45 @@ letter cycles through the options that start with it. Clicking outside the open 
 and does not reach whatever is under the mouse. The keyboard model, `dev.nativeui.text.OptionNavigator`,
 has no Minecraft dependencies.
 
+### Context menu
+
+```java
+panel.contextMenu(() -> ContextMenu.create()           // built fresh each time it opens
+    .header("Layer")
+    .item("Copy", "Ctrl+C", this::copy)                // label, shortcut hint, action
+    .add(ContextMenu.Item.of("Paste").shortcut("Ctrl+V").onClick(this::paste).enabled(canPaste))
+    .separator()
+    .check("Snap to grid", snap, on -> snap = on)
+    .submenu("Arrange", m -> m
+        .item("Bring to front", this::front)
+        .item("Send to back", this::back))
+    .separator()
+    .danger("Delete", this::delete));                  // drawn in red
+
+ContextMenu.create().item("Hi", () -> {}).show(component, mouseX, mouseY);  // open it yourself
+```
+
+A right-click goes to the innermost component under the mouse that has a menu, after that
+component's own `mouseClicked` has declined it. The Menu key and Shift+F10 open the menu of
+the focused component (or its nearest ancestor that has one) below the component. A menu
+opened from the keyboard highlights its first item.
+
+| Key | Effect |
+|---|---|
+| ↑ / ↓, Home / End, Page Up / Down | move between enabled items |
+| Enter, Space | run the item, toggle a check, or open a submenu |
+| → | open the submenu |
+| ← / Escape | close this level (back to the parent menu) |
+| Tab | close every level |
+| letters | jump to the item that starts with them |
+
+Clicking outside closes the whole menu chain. A left click outside is consumed, so it does not
+press whatever is underneath. A right click elsewhere is passed through and opens that spot's menu.
+
 ### Popups
 
 A `Popup` draws above every component of its tree, in its own GUI stratum, and gets mouse
-input before them. Show one from any component with `root().showPopup(popup)`. It stays until
+and keyboard input before them. Show one from any component with `root().showPopup(popup)`. It stays until
 `isFinished()` returns true, so it can animate out. `clickedOutside` decides whether a click
 elsewhere is swallowed. While the mouse is over a popup, components under it do not show hover.
 
@@ -297,6 +344,60 @@ AnimatedFloat fade = AnimatedFloat.tween(0, 300, Easing.EMPHASIZED).to(1).delay(
 AnimatedColor c = AnimatedColor.of(0xFF223344).to(0xFFFF8800);  // OKLab cross-fade
 float v = NativeMath.ease(Easing.OUT_BOUNCE, t);
 ```
+
+**Cubic-bezier tweens.** Use any CSS-style curve, or one of the presets on `CubicBezier`
+(`EASE`, `STANDARD`, `EMPHASIZED_DECELERATE`, `OVERSHOOT`, `ANTICIPATE` and more):
+
+```java
+AnimatedFloat pop = AnimatedFloat.tween(0, 400, CubicBezier.of(.34f, 1.56f, .64f, 1f)).to(1);
+float y = CubicBezier.EASE_OUT.apply(t);
+```
+
+**Gravity.** The value falls onto its target and bounces. The presets cover a drop of about 1
+unit, so use `scaled(pixels)` for pixel distances. An `impulse` away from the target throws the
+value up first.
+
+```java
+AnimatedFloat drop = AnimatedFloat.gravity(-40, GravityConfig.BALL.scaled(40)).to(0);
+drop.impulse(-120);                                             // toss it up, then it falls back
+```
+
+**Fling (inertia).** The value coasts from a release velocity (units per second) and slows
+down exponentially. With bounds it overshoots and springs back (rubber banding). `target()`
+tells you in advance where it will stop. Calling `to(...)` during a fling springs to the new
+target and keeps the momentum.
+
+```java
+AnimatedFloat scroll = AnimatedFloat.decay(0);
+scroll.fling(dragVelocity, DecayConfig.NORMAL.withBounds(-maxScroll, 0).forPixels());
+float restsAt = scroll.target();
+```
+
+**Keyframes.** Interpolate through any number of values. Pick the curve: `smooth()` uses
+Catmull-Rom, `monotone()` is smooth with no overshoot between keys, and there are also
+`linear()` and `step()`. Each key can also carry a cubic-bezier ease to the next key.
+
+```java
+Keyframes pulse = Keyframes.monotone()
+    .at(0, 0).at(200, 1, CubicBezier.EASE_OUT).at(600, 0.4f).at(1000, 1);
+float v = pulse.sample(350);                      // evaluate at a time
+
+Keyframes.Player p = pulse.play().delay(100).loop().yoyo(true).speed(1.5f);
+float now = p.get();                              // runs on the animation clock
+```
+
+**Motion paths.** Move a point along a curve at constant speed. `through` uses a centripetal
+Catmull-Rom spline (no loops or cusps), `loopThrough` closes it, `bezier` takes a chain of cubic
+segments (`p0, c1, c2, p1, c1, c2, p2, …`) and `lines` gives straight segments.
+
+```java
+MotionPath path = MotionPath.through(10, 80, 60, 20, 120, 70, 180, 30);
+float[] p = path.at(progress);                    // {x, y, heading in degrees}
+r.stroke(path.polyline(), 1.5f, Colors.TEXT);     // draw the whole curve...
+r.stroke(path.polyline(0, progress), 2f, accent); // ...or just the travelled part
+```
+
+The showcase's *Motion lab* card plots each of these live. Click it to cycle through them.
 
 ## Using NativeUI from another mod
 
@@ -344,7 +445,8 @@ At runtime the library is extracted, content-addressed, to
 | `-Dnativeui.backdropBlur=false` | turn backdrop blur off |
 | `-Dnativeui.debug.showcase=true` | open the showcase on the title screen |
 
-`./gradlew test -Dnativeui.networkTests=true` also runs the tests that download real fonts from
+`./gradlew test -Dnativeui.forceJava=true` runs the test suite against the Java backend (the
+native-vs-Java parity tests are skipped). `./gradlew test -Dnativeui.networkTests=true` also runs the tests that download real fonts from
 Fontsource and Google Fonts.
 
 ## Project layout
@@ -352,12 +454,14 @@ Fontsource and Google Fonts.
 ```
 native/                     C++ core + CMake
   include/nativeui/core.hpp   shared API and data layouts
-  src/*.cpp                   easing, animation, colour, geometry, layout, fonts, blur, JNI bridge
+  src/*.cpp                   easing, animation physics, splines and motion paths, colour, geometry,
+                              layout, fonts, blur, JNI bridge
   third_party/stb/            stb_truetype (public domain / MIT)
 src/main/java/dev/nativeui/ platform-independent library (no Minecraft classes)
   nativebridge/               JNI declarations, library loader
   math/                       NativeMath facade, native + Java backends, QuadBuffer
-  anim/                       AnimationEngine, AnimatedFloat, AnimatedColor, Easing, SpringConfig
+  anim/                       AnimationEngine, AnimatedFloat, AnimatedColor, Easing, SpringConfig,
+                              CubicBezier, GravityConfig, DecayConfig, Keyframes, MotionPath
   layout/                     FlexSolver and layout enums
   text/                       FontFace (native fonts), FontDownloader, FontRequest, FontProvider,
                               TextEditor (text-field editing model), OptionNavigator (list keyboard model)
@@ -369,5 +473,6 @@ src/client/java/dev/nativeui/client/
   overlay/                    OverlayManager, Notification, HudPanel
   demo/                       showcase screen and HUD
 src/main/resources/assets/nativeui/fonts/   Inter 400/600/700 (SIL Open Font License, OFL.txt)
-src/test/java/              backend parity, animation, font, downloader, text-editor and option-navigator tests
+src/test/java/              backend parity, animation, physics/spline, font, downloader, text-editor and
+                            option-navigator tests
 ```

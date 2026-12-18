@@ -9,7 +9,7 @@ package dev.nativeui.nativebridge;
  */
 public final class NativeBridge {
 	/** Must equal {@code ABI_VERSION} in jni_bridge.cpp. */
-	public static final int EXPECTED_ABI = 3;
+	public static final int EXPECTED_ABI = 4;
 
 	private NativeBridge() {
 	}
@@ -27,6 +27,12 @@ public final class NativeBridge {
 
 	// ---- animation
 	public static native void tickAnimations(float[] state, int slots, float dt);
+
+	// ---- splines
+	public static native void sampleKeyframes(int kind, float[] times, float[] values, int n, float[] ease, float[] queries,
+											  float[] out, int count);
+
+	public static native int flattenPath(int kind, float[] points, int n, boolean closed, int samplesPerSegment, float[] out);
 
 	// ---- colour
 	public static native int lerpColor(int a, int b, float t, int space);

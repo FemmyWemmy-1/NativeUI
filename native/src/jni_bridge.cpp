@@ -24,7 +24,7 @@ using namespace nativeui;
 
 namespace {
 
-constexpr jint ABI_VERSION = 3;  // bump when a native signature or data layout changes
+constexpr jint ABI_VERSION = 4;  // bump when a native signature or data layout changes
 
 // Validates an array argument. Must run before any critical region is entered, because
 // GetArrayLength / ThrowNew are not allowed while a critical region is held.
@@ -128,6 +128,43 @@ JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_tickAnimation
     if (slots <= 0 || !check(env, state, slots * ANIM_STRIDE)) return;
     Critical<jfloat> s(env, state, 0);
     if (s) tickAnimations(s.get(), slots, dt);
+}
+
+JNIEXPORT void JNICALL Java_dev_nativeui_nativebridge_NativeBridge_sampleKeyframes(JNIEnv* env, jclass, jint kind,
+                                                                                    jfloatArray times, jfloatArray values,
+                                                                                    jint n, jfloatArray ease,
+                                                                                    jfloatArray queries, jfloatArray out,
+                                                                                    jint count) {
+    if (n < 0 || count <= 0) return;
+    if (!check(env, times, n) || !check(env, values, n) || !check(env, queries, count) || !check(env, out, count)) return;
+    if (ease != nullptr && !check(env, ease, 4 * std::max<jint>(0, n - 1))) return;
+    Critical<jfloat> t(env, times, JNI_ABORT);
+    Critical<jfloat> v(env, values, JNI_ABORT);
+    Critical<jfloat> q(env, queries, JNI_ABORT);
+    Critical<jfloat> o(env, out, 0);
+    if (!t || !v || !q || !o) return;
+    if (ease != nullptr) {
+        Critical<jfloat> e(env, ease, JNI_ABORT);
+        if (!e) return;
+        sampleKeyframes(kind, t.get(), v.get(), n, e.get(), q.get(), o.get(), count);
+    } else {
+        sampleKeyframes(kind, t.get(), v.get(), n, nullptr, q.get(), o.get(), count);
+    }
+}
+
+// Returns the number of samples; writes min(that, out.length / 3) of them as (x, y, length).
+JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_flattenPath(JNIEnv* env, jclass, jint kind,
+                                                                               jfloatArray points, jint n,
+                                                                               jboolean closed, jint samplesPerSegment,
+                                                                               jfloatArray out) {
+    jint outLength = 0;
+    if (n <= 0) return 0;
+    n = std::min<jint>(n, MAX_PATH_POINTS);
+    if (!check(env, points, 2 * n) || !check(env, out, 0, &outLength)) return 0;
+    Critical<jfloat> p(env, points, JNI_ABORT);
+    Critical<jfloat> o(env, out, 0);
+    if (!p || !o) return 0;
+    return flattenPath(kind, p.get(), n, closed == JNI_TRUE, samplesPerSegment, o.get(), outLength / 3);
 }
 
 JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_lerpColor(JNIEnv*, jclass, jint a, jint b, jfloat t,

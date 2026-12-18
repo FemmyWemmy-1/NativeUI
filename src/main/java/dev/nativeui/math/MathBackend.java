@@ -18,6 +18,18 @@ public interface MathBackend {
 
 	void tickAnimations(float[] state, int slots, float dt);
 
+	/**
+	 * Samples a keyframe curve. kind: 0 linear, 1 Catmull-Rom, 2 monotone cubic, 3 step.
+	 * {@code ease} is null or holds a cubic-bezier (x1, y1, x2, y2) per segment.
+	 */
+	void sampleKeyframes(int kind, float[] times, float[] values, int n, float[] ease, float[] queries, float[] out, int count);
+
+	/**
+	 * Flattens a 2D path (kind: 0 linear, 1 centripetal Catmull-Rom, 2 cubic Bézier chain) into
+	 * (x, y, cumulative length) samples. Returns the sample count; writes at most out.length / 3.
+	 */
+	int flattenPath(int kind, float[] points, int n, boolean closed, int samplesPerSegment, float[] out);
+
 	int lerpColor(int a, int b, float t, int space);
 
 	void gradient(int[] colors, float[] stops, int n, int[] out, int samples, int space);
