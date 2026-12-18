@@ -137,6 +137,67 @@ public:
     }
 };
 
+// Open polyline stroke with round caps and joins: the union of one capsule per segment.
+// A single point draws a dot.
+class Polyline final : public Shape {
+public:
+    const float* pts;
+    int n;
+    float half;
+    std::vector<float> boxes;  // per segment: minX, minY, maxX, maxY
+
+    Polyline(const float* pts_, int n_, float thickness) : pts(pts_), n(n_), half(std::max(0.0f, thickness) * 0.5f) {
+        minX = minY = 1e30f;
+        maxX = maxY = -1e30f;
+        for (int i = 0; i < n; ++i) {
+            minX = std::min(minX, pts[2 * i]); maxX = std::max(maxX, pts[2 * i]);
+            minY = std::min(minY, pts[2 * i + 1]); maxY = std::max(maxY, pts[2 * i + 1]);
+        }
+        minX -= half; minY -= half; maxX += half; maxY += half;
+        const int segments = n > 1 ? n - 1 : 1;
+        boxes.resize(4 * static_cast<std::size_t>(segments));
+        for (int i = 0; i < segments; ++i) {
+            const int j = n > 1 ? i + 1 : i;
+            boxes[4 * i] = std::min(pts[2 * i], pts[2 * j]);
+            boxes[4 * i + 1] = std::min(pts[2 * i + 1], pts[2 * j + 1]);
+            boxes[4 * i + 2] = std::max(pts[2 * i], pts[2 * j]);
+            boxes[4 * i + 3] = std::max(pts[2 * i + 1], pts[2 * j + 1]);
+        }
+    }
+
+    float sd(float px, float py) const override {
+        float best = 1e30f;
+        const int segments = n > 1 ? n - 1 : 1;
+        for (int i = 0; i < segments; ++i) {
+            // Skip segments whose bounding box is already farther away than the best match.
+            const float* b = &boxes[4 * static_cast<std::size_t>(i)];
+            const float ox = std::max(std::max(b[0] - px, px - b[2]), 0.0f);
+            const float oy = std::max(std::max(b[1] - py, py - b[3]), 0.0f);
+            if (ox * ox + oy * oy >= best) continue;
+            const float ax = pts[2 * i], ay = pts[2 * i + 1];
+            const float bx = n > 1 ? pts[2 * i + 2] : ax, by = n > 1 ? pts[2 * i + 3] : ay;
+            const float abx = bx - ax, aby = by - ay, apx = px - ax, apy = py - ay;
+            const float len2 = abx * abx + aby * aby;
+            float t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+            t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+            const float dx = apx - abx * t, dy = apy - aby * t;
+            best = std::min(best, dx * dx + dy * dy);
+        }
+        return std::sqrt(best) - half;
+    }
+
+    void bands(float ya, float yb, std::vector<Band>& out) const override {
+        const int segments = n > 1 ? n - 1 : 1;
+        for (int i = 0; i < segments; ++i) {
+            const int j = n > 1 ? i + 1 : i;
+            const float y0 = std::min(pts[2 * i + 1], pts[2 * j + 1]) - half;
+            const float y1 = std::max(pts[2 * i + 1], pts[2 * j + 1]) + half;
+            if (yb < y0 || ya > y1) continue;
+            out.push_back({std::min(pts[2 * i], pts[2 * j]) - half, std::max(pts[2 * i], pts[2 * j]) + half});
+        }
+    }
+};
+
 struct Run { int x0, x1; float a; };
 
 class Rasterizer {
@@ -271,6 +332,16 @@ int rasterArc(float cx, float cy, float radius, float thickness, float startDeg,
     if (sweepDeg == 0.0f || thickness <= 0.0f) return sink.count;
     Arc arc(cx, cy, radius, thickness, startDeg, sweepDeg);
     Rasterizer(sink, feather, 1.0f).raster(arc);
+    return sink.count;
+}
+
+int rasterPolyline(const float* points, int count, float thickness, float feather, QuadSink& sink) {
+    if (count <= 0 || count > MAX_POLYLINE_POINTS || !(thickness > 0.0f)) return sink.count;
+    for (int i = 0; i < count * 2; ++i) {
+        if (!std::isfinite(points[i])) return sink.count;
+    }
+    Polyline line(points, count, thickness);
+    Rasterizer(sink, feather, 1.0f).raster(line);
     return sink.count;
 }
 

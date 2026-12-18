@@ -72,6 +72,11 @@ public final class NativeMathBackend implements MathBackend {
 	}
 
 	@Override
+	public int polyline(float[] params, float[] out) {
+		return NativeBridge.polyline(params, out);
+	}
+
+	@Override
 	public int shadow(float[] params, float[] out) {
 		return NativeBridge.shadow(params, out);
 	}

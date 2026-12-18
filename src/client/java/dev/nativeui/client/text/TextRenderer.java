@@ -54,6 +54,21 @@ public final class TextRenderer {
 	}
 
 	/**
+	 * {@code text} unchanged if it fits in {@code maxWidth} (GUI units), otherwise its longest
+	 * prefix that fits followed by an ellipsis ("\u2026"; just the ellipsis if nothing else fits).
+	 * Uses the caret positions, so it is one layout, not a search over many.
+	 */
+	public static String ellipsize(String text, float maxWidth, TextStyle style) {
+		if (text.isEmpty() || width(text, style) <= maxWidth) return text;
+		float room = maxWidth - width("\u2026", style);
+		float[] pos = caretPositions(text, style);
+		int fit = 0;
+		while (fit + 1 < pos.length && pos[fit + 1] <= room) fit++;
+		int end = text.offsetByCodePoints(0, fit);
+		return text.substring(0, end).stripTrailing() + "\u2026";
+	}
+
+	/**
 	 * The x offset (GUI units) of every caret position in {@code text}: entry {@code i} is where
 	 * code point {@code i} starts, the last entry the end of the text. Uses the real layout, so
 	 * kerning and tracking are included.

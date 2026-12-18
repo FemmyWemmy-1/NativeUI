@@ -17,6 +17,7 @@ import dev.nativeui.client.ui.Separator;
 import dev.nativeui.client.ui.Slider;
 import dev.nativeui.client.ui.Spacer;
 import dev.nativeui.client.ui.Spinner;
+import dev.nativeui.client.ui.Dropdown;
 import dev.nativeui.client.ui.TextField;
 import dev.nativeui.client.ui.Toggle;
 import dev.nativeui.client.ui.UIContainer;
@@ -24,6 +25,8 @@ import dev.nativeui.layout.Align;
 import dev.nativeui.math.NativeMath;
 import dev.nativeui.text.FontRequest;
 import net.minecraft.network.chat.Component;
+
+import java.util.List;
 
 /** {@code /nativeui demo}: a tour of the components. */
 public final class DemoScreen extends NativeUIScreen {
@@ -37,11 +40,17 @@ public final class DemoScreen extends NativeUIScreen {
 	private static final TextStyle BUTTON = TextStyle.DEFAULT.withFont(Fonts.interSemiBold()).withSize(10).withColor(Colors.TEXT)
 			.withShadow(0x60000000, 0.5f);
 	private static final TextStyle PREVIEW = TextStyle.DEFAULT.withSize(12).withColor(Colors.TEXT);
-	private static final String[] FONT_PRESETS = {"Inter", "Space Grotesk", "Playfair Display", "JetBrains Mono", "Lobster"};
+	private static final List<String> FONT_PRESETS = List.of("Inter", "Space Grotesk", "Playfair Display", "JetBrains Mono", "Lobster",
+			"Fira Code", "Poppins", "Roboto Slab", "Caveat", "Orbitron");
 	private static String fontFamily = "Inter";
 
 	private static UIFont fontFor(String family) {
 		return family.equalsIgnoreCase("Inter") ? Fonts.inter() : Fonts.remote(FontRequest.of(family));
+	}
+
+	/** The preset spelled like {@code family}, or null. */
+	private static String preset(String family) {
+		return FONT_PRESETS.stream().filter(f -> f.equalsIgnoreCase(family)).findFirst().orElse(null);
 	}
 
 	private static String previewText() {
@@ -126,18 +135,19 @@ public final class DemoScreen extends NativeUIScreen {
 
 		// Fonts: Inter ships with NativeUI; the others download from Fontsource on first use.
 		Label preview = new Label(() -> Component.literal(previewText())).style(PREVIEW.withFont(fontFor(fontFamily)));
-		GlassButton nextFont = GlassButton.of("Next font", b -> {
-			int i = 0;
-			for (int k = 0; k < FONT_PRESETS.length; k++) if (FONT_PRESETS[k].equalsIgnoreCase(fontFamily)) i = k + 1;
-			showFont(preview, FONT_PRESETS[i % FONT_PRESETS.length]);
-		}).textStyle(BUTTON);
+		Dropdown<String> picker = Dropdown.of(FONT_PRESETS).placeholder("Custom font")
+				.onSelect(f -> showFont(preview, f));
+		picker.select(preset(fontFamily));
 		TextField family = TextField.of("Any Fontsource family\u2026").maxLength(48)
 				.filter(s -> s.matches("[\\p{L}\\p{N} \\-]*"))
 				.onSubmit(v -> {
-					if (!v.isBlank()) showFont(preview, v.strip());
+					if (v.isBlank()) return;
+					showFont(preview, v.strip());
+					picker.select(preset(v.strip()));
 				});
-		UIContainer fonts = UIContainer.row().gap(6).add(preview.grow(1), family.width(116), nextFont);
+		UIContainer fonts = UIContainer.row().gap(6).add(preview.grow(1), family.width(112), picker.width(104));
 		preview.width(0);
+		preview.ellipsis(true);
 
 		UIContainer footer = UIContainer.row().gap(6).add(
 				Label.muted("/nativeui hud \u00B7 /nativeui toast <msg>").scale(0.75f),

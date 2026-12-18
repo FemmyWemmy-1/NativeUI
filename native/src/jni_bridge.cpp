@@ -4,6 +4,7 @@
 // lengths are re-validated here, so a bad call from Java can never write out of bounds.
 #include <jni.h>
 
+#include <algorithm>
 #include <cstring>
 #include <cstdint>
 #include <string>
@@ -23,7 +24,7 @@ using namespace nativeui;
 
 namespace {
 
-constexpr jint ABI_VERSION = 2;  // bump when a native signature or data layout changes
+constexpr jint ABI_VERSION = 3;  // bump when a native signature or data layout changes
 
 // Validates an array argument. Must run before any critical region is entered, because
 // GetArrayLength / ThrowNew are not allowed while a critical region is held.
@@ -179,6 +180,19 @@ JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_arc(JNIEnv* e
     return raster(env, params, 7, out, [](const float* a, QuadSink& sink) {
         return rasterArc(a[0], a[1], a[2], a[3], a[4], a[5], a[6], sink);
     });
+}
+
+// params = [thickness, feather, x0, y0, x1, y1, ...]
+JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_polyline(JNIEnv* env, jclass, jfloatArray params,
+                                                                            jfloatArray out) {
+    jint length = 0, outLength = 0;
+    if (!check(env, params, 4, &length) || !check(env, out, 0, &outLength)) return 0;
+    const jint points = std::min<jint>((length - 2) / 2, MAX_POLYLINE_POINTS);
+    Critical<jfloat> p(env, params, JNI_ABORT);
+    Critical<jfloat> o(env, out, 0);
+    if (!p || !o) return 0;
+    QuadSink sink{o.get(), outLength / QUAD_STRIDE};
+    return rasterPolyline(p.get() + 2, points, p.get()[0], p.get()[1], sink);
 }
 
 JNIEXPORT jint JNICALL Java_dev_nativeui_nativebridge_NativeBridge_shadow(JNIEnv* env, jclass, jfloatArray params,

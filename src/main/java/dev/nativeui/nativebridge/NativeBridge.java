@@ -9,7 +9,7 @@ package dev.nativeui.nativebridge;
  */
 public final class NativeBridge {
 	/** Must equal {@code ABI_VERSION} in jni_bridge.cpp. */
-	public static final int EXPECTED_ABI = 2;
+	public static final int EXPECTED_ABI = 3;
 
 	private NativeBridge() {
 	}
@@ -43,6 +43,9 @@ public final class NativeBridge {
 	public static native int roundedRing(float[] params, float[] out);
 
 	public static native int arc(float[] params, float[] out);
+
+	/** params = [thickness, feather, x0, y0, x1, y1, ...] */
+	public static native int polyline(float[] params, float[] out);
 
 	public static native int shadow(float[] params, float[] out);
 

@@ -26,7 +26,8 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
   cached on disk. Glyphs are rasterised natively, and font files are checked by a structural
   validator before the parser sees them.
 - **Anti-aliased vector shapes.** You get rounded rectangles with per-corner radii, outlines,
-  circles, arcs and rings with round caps, and drop shadows and glows. They are tessellated
+  circles, arcs and rings with round caps, polyline strokes (chevrons, check marks, sparklines),
+  and drop shadows and glows. They are tessellated
   natively from signed distance fields at real framebuffer resolution.
 - **Animation.** Springs use an exact damped-oscillator solution, so they stay stable at any
   frame rate. Tweens have 35 easing curves, including the cubic-bezier curves from Material and
@@ -37,12 +38,18 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
   write custom `Overlay`s, drawn on the HUD and/or above any screen.
 - **Components.** `GlassPanel`, `GlassButton` (with hover lift, press squash and a ripple),
   `Toggle`, `Slider`, `ProgressBar`, `ProgressRing`, `Spinner`, `Label`, `Separator`,
-  `Spacer` and `TextField`. `NativeUIScreen` hosts them and opens and closes with a spring zoom
-  and fade.
+  `Spacer`, `TextField` and `Dropdown`. `NativeUIScreen` hosts them and opens and closes with a
+  spring zoom and fade.
 - **Text input.** `TextField` is a glass input with an animated focus ring, a floating label, a
   smooth caret, selection, undo/redo, the clipboard, word-wise editing, horizontal scrolling,
   input filters (a rejected key shakes the field), validation and a password mode. Focus moves
   with Tab and Shift+Tab, and Escape or a click elsewhere drops it.
+- **Dropdown select.** `Dropdown<T>` opens a floating list that springs out of the field. It opens
+  upwards when there is no room below. Rows fade in one after another, a highlight pill glides
+  between them, the chosen option gets a check mark and the chevron morphs into an up arrow.
+  Long lists scroll by wheel, scrollbar or keyboard. It supports type-ahead search, disabled
+  options and the full keyboard. The list is a `Popup`: a layer above the whole component tree
+  that takes clicks first, which you can also use for your own menus.
 - **Flexbox layout.** Direction, gap, padding, grow and shrink with min/max limits, justify and
   align. The native layout solver handles all of it.
 - **Java fallback.** If no native library ships for a platform, the same API runs on a pure-Java
@@ -145,6 +152,7 @@ Fonts.remote(FontRequest.of("Lobster").from(FontProvider.GOOGLE_FONTS));
 UIFont mine = Fonts.load(Path.of("config/mymod/MyFont.ttf"));        // or a local file / byte[]
 
 Label.of("Hello").style(heading);
+Label.of(longText).style(body).ellipsis(true);           // "…" instead of overflowing
 GlassButton.of("Play", b -> start()).textStyle(body);
 Notification.builder().title("Saved").message("All good").font(grotesk).show();
 r.text("Score 1200", x, y, heading);   // UIRenderer; also textWidth / textHeight / textCentered
@@ -229,6 +237,44 @@ Minecraft dependencies, so it can be unit-tested or used under a different front
 Custom focusable components override `isFocusable()` and react in `onFocusChanged(boolean)`.
 While a component has focus, the screen sends it keys and typed characters first.
 
+### Dropdown select
+
+```java
+enum Quality { LOW, MEDIUM, HIGH, ULTRA }
+
+Dropdown<Quality> quality = Dropdown.of(Quality.values())
+    .labels(q -> q.name().charAt(0) + q.name().substring(1).toLowerCase())
+    .disabledWhen(q -> q == Quality.ULTRA && !gpuIsFast)   // greyed out, cannot be chosen
+    .select(Quality.HIGH)                                  // does not fire onSelect
+    .label("Quality")                                      // optional caption above the value
+    .maxVisible(6)                                         // rows before the list scrolls
+    .onSelect(q -> apply(q));
+
+Dropdown<String> font = Dropdown.of(List.of("Inter", "Fira Code")).placeholder("Pick a font");
+font.selected();      // null until something is chosen
+font.options(more);   // replace the options; the selection is kept if still present
+```
+
+| Key | Closed | Open |
+|---|---|---|
+| Enter, Space, ↑, ↓ | open | ↑/↓ move; Enter/Space choose |
+| Home / End, Page Up / Down | | first / last, one page |
+| letters | select the matching option | jump to the matching option |
+| Escape | drop focus | close (focus stays) |
+| Tab | next component | close, then next component |
+
+Typing letters in quick succession searches by prefix ("bl" finds "Blueberry"), and repeating one
+letter cycles through the options that start with it. Clicking outside the open list closes it
+and does not reach whatever is under the mouse. The keyboard model, `dev.nativeui.text.OptionNavigator`,
+has no Minecraft dependencies.
+
+### Popups
+
+A `Popup` draws above every component of its tree, in its own GUI stratum, and gets mouse
+input before them. Show one from any component with `root().showPopup(popup)`. It stays until
+`isFinished()` returns true, so it can animate out. `clickedOutside` decides whether a click
+elsewhere is swallowed. While the mouse is over a popup, components under it do not show hover.
+
 ### Drawing directly
 
 ```java
@@ -237,6 +283,8 @@ r.glass(x, y, 160, 90, GlassStyle.FROSTED);
 r.roundedRect(x, y, 80, 20, Radii.top(6), 0xFF7C9CFF, 0xFFA78BFA); // vertical OKLab gradient
 r.shadow(x, y, 80, 20, Radii.all(6), Shadow.glow(0x807C9CFF, 10), true);
 r.arc(cx, cy, 12, 3, 0, 270, Colors.CYAN);                          // 0° = 12 o'clock, clockwise
+r.stroke(new float[]{x, y, x + 4, y + 4, x + 8, y}, 1.5f, Colors.TEXT); // polyline, round joins
+TextRenderer.ellipsize("A long title", 60, style);                   // "A long ti…"
 r.pushAlpha(0.5f); /* ... */ r.popAlpha();
 ```
 
@@ -312,7 +360,7 @@ src/main/java/dev/nativeui/ platform-independent library (no Minecraft classes)
   anim/                       AnimationEngine, AnimatedFloat, AnimatedColor, Easing, SpringConfig
   layout/                     FlexSolver and layout enums
   text/                       FontFace (native fonts), FontDownloader, FontRequest, FontProvider,
-                              TextEditor (text-field editing model)
+                              TextEditor (text-field editing model), OptionNavigator (list keyboard model)
 src/client/java/dev/nativeui/client/
   render/                     UIRenderer, GlassStyle, BackdropBlur, Shadow, Radii, Colors
   text/                       Fonts, UIFont, TextStyle, TextRenderer, GlyphAtlas
@@ -321,5 +369,5 @@ src/client/java/dev/nativeui/client/
   overlay/                    OverlayManager, Notification, HudPanel
   demo/                       showcase screen and HUD
 src/main/resources/assets/nativeui/fonts/   Inter 400/600/700 (SIL Open Font License, OFL.txt)
-src/test/java/              backend parity, animation, font, downloader and text-editor tests
+src/test/java/              backend parity, animation, font, downloader, text-editor and option-navigator tests
 ```

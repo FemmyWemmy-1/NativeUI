@@ -461,6 +461,77 @@ public final class JavaMathBackend implements MathBackend {
 		}
 	}
 
+	private static final class Polyline implements Shape {
+		final float[] p;  // params; points start at index 2
+		final int n;
+		final float half;
+		final float[] boxes;  // per segment: minX, minY, maxX, maxY
+		float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+
+		Polyline(float[] p, int n, float thickness) {
+			this.p = p;
+			this.n = n;
+			this.half = Math.max(0f, thickness) * 0.5f;
+			for (int i = 0; i < n; i++) {
+				minX = Math.min(minX, px(i));
+				maxX = Math.max(maxX, px(i));
+				minY = Math.min(minY, py(i));
+				maxY = Math.max(maxY, py(i));
+			}
+			minX -= half;
+			minY -= half;
+			maxX += half;
+			maxY += half;
+			int segments = n > 1 ? n - 1 : 1;
+			boxes = new float[4 * segments];
+			for (int i = 0; i < segments; i++) {
+				int j = n > 1 ? i + 1 : i;
+				boxes[4 * i] = Math.min(px(i), px(j));
+				boxes[4 * i + 1] = Math.min(py(i), py(j));
+				boxes[4 * i + 2] = Math.max(px(i), px(j));
+				boxes[4 * i + 3] = Math.max(py(i), py(j));
+			}
+		}
+
+		private float px(int i) { return p[2 + 2 * i]; }
+		private float py(int i) { return p[3 + 2 * i]; }
+
+		public float minX() { return minX; }
+		public float minY() { return minY; }
+		public float maxX() { return maxX; }
+		public float maxY() { return maxY; }
+
+		public float sd(float x, float y) {
+			float best = 1e30f;
+			int segments = n > 1 ? n - 1 : 1;
+			for (int i = 0; i < segments; i++) {
+				// Skip segments whose bounding box is already farther away than the best match.
+				float ox = Math.max(Math.max(boxes[4 * i] - x, x - boxes[4 * i + 2]), 0f);
+				float oy = Math.max(Math.max(boxes[4 * i + 1] - y, y - boxes[4 * i + 3]), 0f);
+				if (ox * ox + oy * oy >= best) continue;
+				float ax = px(i), ay = py(i);
+				float bx = n > 1 ? px(i + 1) : ax, by = n > 1 ? py(i + 1) : ay;
+				float abx = bx - ax, aby = by - ay, apx = x - ax, apy = y - ay;
+				float len2 = abx * abx + aby * aby;
+				float t = len2 > 0f ? (apx * abx + apy * aby) / len2 : 0f;
+				t = t < 0f ? 0f : (t > 1f ? 1f : t);
+				float dx = apx - abx * t, dy = apy - aby * t;
+				best = Math.min(best, dx * dx + dy * dy);
+			}
+			return (float) Math.sqrt(best) - half;
+		}
+
+		public void bands(float ya, float yb, FloatList out) {
+			int segments = n > 1 ? n - 1 : 1;
+			for (int i = 0; i < segments; i++) {
+				int j = n > 1 ? i + 1 : i;
+				float y0 = Math.min(py(i), py(j)) - half, y1 = Math.max(py(i), py(j)) + half;
+				if (yb < y0 || ya > y1) continue;
+				out.add(Math.min(px(i), px(j)) - half, Math.max(px(i), px(j)) + half);
+			}
+		}
+	}
+
 	private static final class Sink {
 		final float[] out;
 		final int capacity;
@@ -624,6 +695,19 @@ public final class JavaMathBackend implements MathBackend {
 		Sink sink = new Sink(out);
 		if (p[5] == 0f || p[3] <= 0f) return 0;
 		new Rasterizer(sink, p[6], 1f).raster(new Arc(p[0], p[1], p[2], p[3], p[4], p[5]));
+		return sink.count;
+	}
+
+	@Override
+	public int polyline(float[] p, float[] out) {
+		if (p.length < 4) throw new IllegalArgumentException("array too short");
+		Sink sink = new Sink(out);
+		int n = Math.min((p.length - 2) / 2, NativeMath.MAX_POLYLINE_POINTS);
+		if (!(p[0] > 0f)) return 0;
+		for (int i = 2; i < 2 + 2 * n; i++) {
+			if (!Float.isFinite(p[i])) return 0;
+		}
+		new Rasterizer(sink, p[1], 1f).raster(new Polyline(p, n, p[0]));
 		return sink.count;
 	}
 
