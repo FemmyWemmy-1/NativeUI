@@ -1,0 +1,30 @@
+# gradle
+.gradle/
+build/
+out/
+classes/
+
+# eclipse / idea / vscode
+*.launch
+.settings/
+.metadata/
+.classpath
+.project
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+bin/
+
+# minecraft dev runs
+run/
+logs/
+
+# native build trees
+native/build/
+cmake-build-*/
+
+# macos / windows
+.DS_Store
+Thumbs.db

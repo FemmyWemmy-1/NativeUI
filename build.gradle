@@ -1,0 +1,174 @@
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	runs {
+		client {
+			// ./gradlew runClient -PnativeuiShowcase opens the component showcase on start.
+			if (project.hasProperty('nativeuiShowcase')) {
+				vmArg '-Dnativeui.debug.showcase=true'
+			}
+		}
+	}
+
+	mods {
+		"nativeui" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	testImplementation platform("org.junit:junit-bom:${project.junit_version}")
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// ---------------------------------------------------------------------------------------------
+// Native core (C++ / JNI)
+//
+//   compileJava         -> javac -h writes the JNI header for NativeBridge
+//   configureNatives    -> cmake configure (native/CMakeLists.txt)
+//   buildNatives        -> cmake build: libnativeui.so / nativeui.dll / libnativeui.dylib
+//   collectNatives      -> copies the library for this machine to natives/<os>-<arch>/
+//   collectPrebuiltNatives -> copies natives-prebuilt/<os>-<arch>/* (CI artifacts for other OSes)
+//
+// Everything ends up in the jar under /natives/, where NativeLoader finds it at runtime.
+// Pass -PskipNativeBuild to package without compiling C++ (the Java fallback is used where no
+// library is bundled).
+// ---------------------------------------------------------------------------------------------
+
+static String nativeOs() {
+	String os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+	if (os.contains('win')) return 'windows'
+	if (os.contains('mac') || os.contains('darwin')) return 'macos'
+	return 'linux'
+}
+
+static String nativeArch() {
+	String arch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+	if (arch in ['amd64', 'x86_64', 'x64']) return 'x86_64'
+	if (arch in ['aarch64', 'arm64']) return 'aarch64'
+	return arch
+}
+
+def nativePlatform = "${nativeOs()}-${nativeArch()}"
+def skipNativeBuild = providers.gradleProperty('skipNativeBuild').isPresent()
+def jniHeaderDir = layout.buildDirectory.dir('generated/jni')
+def cmakeDir = layout.buildDirectory.dir('native/cmake')
+def nativeResources = layout.buildDirectory.dir('generated/native-resources')
+def javaHomeForCmake = System.getProperty('java.home')
+
+tasks.named('compileJava', JavaCompile) {
+	options.headerOutputDirectory = jniHeaderDir
+}
+
+tasks.register('configureNatives', Exec) {
+	group = 'native'
+	description = 'Configures the C++ native core with CMake.'
+	onlyIf { !skipNativeBuild }
+	dependsOn tasks.named('compileJava')
+	inputs.file('native/CMakeLists.txt')
+	outputs.file(cmakeDir.map { it.file('CMakeCache.txt') })
+	commandLine 'cmake', '-S', file('native').absolutePath, '-B', cmakeDir.get().asFile.absolutePath,
+			'-DCMAKE_BUILD_TYPE=Release',
+			"-DJAVA_HOME=${javaHomeForCmake}",
+			"-DJNI_HEADER_DIR=${jniHeaderDir.get().asFile.absolutePath}"
+}
+
+tasks.register('buildNatives', Exec) {
+	group = 'native'
+	description = 'Compiles the C++ native core for this machine.'
+	onlyIf { !skipNativeBuild }
+	dependsOn tasks.named('configureNatives')
+	inputs.dir('native')
+	inputs.dir(jniHeaderDir)
+	outputs.dir(cmakeDir)
+	commandLine 'cmake', '--build', cmakeDir.get().asFile.absolutePath, '--config', 'Release', '--parallel'
+}
+
+tasks.register('collectNatives', Copy) {
+	group = 'native'
+	description = 'Stages the freshly built native library as a resource.'
+	onlyIf { !skipNativeBuild }
+	dependsOn tasks.named('buildNatives')
+	from(cmakeDir) {
+		include '**/libnativeui.so', '**/libnativeui.dylib', '**/nativeui.dll'
+		exclude '**/CMakeFiles/**'
+		eachFile { it.path = it.name }
+		includeEmptyDirs = false
+	}
+	into nativeResources.map { it.dir("natives/${nativePlatform}") }
+}
+
+tasks.register('collectPrebuiltNatives', Copy) {
+	group = 'native'
+	description = 'Stages libraries for other platforms from natives-prebuilt/<os>-<arch>/.'
+	from('natives-prebuilt') {
+		include '*/libnativeui.so', '*/libnativeui.dylib', '*/nativeui.dll'
+	}
+	into nativeResources.map { it.dir('natives') }
+}
+
+tasks.named('processResources', ProcessResources) {
+	dependsOn 'collectNatives', 'collectPrebuiltNatives'
+	from(nativeResources)
+	duplicatesStrategy = DuplicatesStrategy.INCLUDE
+
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('fabric.mod.json') {
+		expand 'version': version
+	}
+}
+
+tasks.named('test', Test) {
+	useJUnitPlatform()
+	testLogging {
+		events 'passed', 'skipped', 'failed'
+		exceptionFormat 'full'
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	from('README.md') {
+		rename { "${it}_nativeui" }
+	}
+}
+
+publishing {
+	publications {
+		create('mavenJava', MavenPublication) {
+			artifactId = project.archives_base_name
+			from components.java
+		}
+	}
+}
