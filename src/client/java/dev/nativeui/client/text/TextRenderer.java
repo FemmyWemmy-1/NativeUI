@@ -53,6 +53,32 @@ public final class TextRenderer {
 		return layout(text, font, pixelSize(style, gs), style.tracking() * gs).width / gs;
 	}
 
+	/**
+	 * The x offset (GUI units) of every caret position in {@code text}: entry {@code i} is where
+	 * code point {@code i} starts, the last entry the end of the text. Uses the real layout, so
+	 * kerning and tracking are included.
+	 */
+	public static float[] caretPositions(String text, TextStyle style) {
+		int n = text.codePointCount(0, text.length());
+		float[] out = new float[n + 1];
+		if (n == 0) return out;
+		UIFont font = style.resolvedFont();
+		if (font.primary() == null) {
+			Font f = vanillaFont();
+			float k = vanillaScale(style);
+			for (int i = 1, ci = 0; i <= n; i++) {
+				ci = text.offsetByCodePoints(ci, 1);
+				out[i] = f.width(text.substring(0, ci)) * k;
+			}
+			return out;
+		}
+		float gs = guiScale();
+		Layout l = layout(text, font, pixelSize(style, gs), style.tracking() * gs);
+		for (int i = 0; i < n; i++) out[i] = l.x[i] / gs;
+		out[n] = l.width / gs;
+		return out;
+	}
+
 	/** Baseline-to-baseline distance in GUI units. */
 	public static float lineHeight(TextStyle style) {
 		float gs = guiScale();

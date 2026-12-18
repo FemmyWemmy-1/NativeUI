@@ -17,6 +17,7 @@ import dev.nativeui.client.ui.Separator;
 import dev.nativeui.client.ui.Slider;
 import dev.nativeui.client.ui.Spacer;
 import dev.nativeui.client.ui.Spinner;
+import dev.nativeui.client.ui.TextField;
 import dev.nativeui.client.ui.Toggle;
 import dev.nativeui.client.ui.UIContainer;
 import dev.nativeui.layout.Align;
@@ -37,18 +38,37 @@ public final class DemoScreen extends NativeUIScreen {
 			.withShadow(0x60000000, 0.5f);
 	private static final TextStyle PREVIEW = TextStyle.DEFAULT.withSize(12).withColor(Colors.TEXT);
 	private static final String[] FONT_PRESETS = {"Inter", "Space Grotesk", "Playfair Display", "JetBrains Mono", "Lobster"};
-	private static int fontIndex;
+	private static String fontFamily = "Inter";
 
-	private static UIFont fontFor(int i) {
-		return i == 0 ? Fonts.inter() : Fonts.remote(FontRequest.of(FONT_PRESETS[i]));
+	private static UIFont fontFor(String family) {
+		return family.equalsIgnoreCase("Inter") ? Fonts.inter() : Fonts.remote(FontRequest.of(family));
 	}
 
 	private static String previewText() {
-		UIFont font = fontFor(fontIndex);
-		String family = FONT_PRESETS[fontIndex];
-		if (font.failure() != null) return family + " failed to load";
-		if (!font.isLoaded()) return "Downloading " + family + "\u2026";
-		return family + " \u2014 The quick brown fox jumps 0123";
+		UIFont font = fontFor(fontFamily);
+		if (font.failure() != null) return fontFamily + " failed to load";
+		if (!font.isLoaded()) return "Downloading " + fontFamily + "\u2026";
+		return fontFamily + " \u00B7 The quick brown fox";
+	}
+
+	/** Switches the preview to a family, downloading it from Fontsource if needed. */
+	private static void showFont(Label preview, String family) {
+		UIFont font;
+		try {
+			font = fontFor(family);
+		} catch (IllegalArgumentException e) {
+			Notification.error("Not a font name", e.getMessage()).show();
+			return;
+		}
+		fontFamily = family;
+		preview.style(PREVIEW.withFont(font));
+		if (!font.isLoaded()) {
+			Fonts.download(FontRequest.of(family)).whenComplete((f, err) -> {
+				if (err != null) Notification.error("Font unavailable", family + ": " + err.getMessage()).show();
+				else Notification.builder().type(Notification.Type.SUCCESS).title("Font loaded")
+						.message(family + " from Fontsource").font(f).show();
+			});
+		}
 	}
 
 	public DemoScreen() {
@@ -105,20 +125,18 @@ public final class DemoScreen extends NativeUIScreen {
 		right.width(0);
 
 		// Fonts: Inter ships with NativeUI; the others download from Fontsource on first use.
-		Label preview = new Label(() -> Component.literal(previewText())).style(PREVIEW.withFont(fontFor(fontIndex)));
+		Label preview = new Label(() -> Component.literal(previewText())).style(PREVIEW.withFont(fontFor(fontFamily)));
 		GlassButton nextFont = GlassButton.of("Next font", b -> {
-			fontIndex = (fontIndex + 1) % FONT_PRESETS.length;
-			UIFont font = fontFor(fontIndex);
-			preview.style(PREVIEW.withFont(font));
-			if (!font.isLoaded()) {
-				String family = FONT_PRESETS[fontIndex];
-				Fonts.download(FontRequest.of(family)).whenComplete((f, err) -> {
-					if (err != null) Notification.error("Font unavailable", family + ": " + err.getMessage()).show();
-					else Notification.success("Font loaded", family + " from Fontsource").show();
-				});
-			}
+			int i = 0;
+			for (int k = 0; k < FONT_PRESETS.length; k++) if (FONT_PRESETS[k].equalsIgnoreCase(fontFamily)) i = k + 1;
+			showFont(preview, FONT_PRESETS[i % FONT_PRESETS.length]);
 		}).textStyle(BUTTON);
-		UIContainer fonts = UIContainer.row().gap(8).add(preview.grow(1), nextFont);
+		TextField family = TextField.of("Any Fontsource family\u2026").maxLength(48)
+				.filter(s -> s.matches("[\\p{L}\\p{N} \\-]*"))
+				.onSubmit(v -> {
+					if (!v.isBlank()) showFont(preview, v.strip());
+				});
+		UIContainer fonts = UIContainer.row().gap(6).add(preview.grow(1), family.width(116), nextFont);
 		preview.width(0);
 
 		UIContainer footer = UIContainer.row().gap(6).add(
