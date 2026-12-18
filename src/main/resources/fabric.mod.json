@@ -1,0 +1,39 @@
+{
+	"schemaVersion": 1,
+	"id": "nativeui",
+	"version": "${version}",
+	"name": "NativeUI",
+	"description": "A UI library for Fabric mods: glassmorphism surfaces, spring and eased animations, dynamic HUD and screen overlays, all driven by a C++ math core over JNI.",
+	"authors": [
+		"FemmyWemmy-1"
+	],
+	"contact": {
+		"sources": "https://github.com/FemmyWemmy-1/NativeUI"
+	},
+	"icon": "assets/nativeui/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.nativeui.client.NativeUIClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "nativeui.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.18.0",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	},
+	"custom": {
+		"modmenu": {
+			"badges": [
+				"library"
+			]
+		}
+	}
+}

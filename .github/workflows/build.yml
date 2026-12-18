@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Compile the C++ core on every platform NativeUI ships a library for.
+  natives:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            lib: libnativeui.so
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            lib: libnativeui.so
+          - os: windows-latest
+            platform: windows-x86_64
+            lib: nativeui.dll
+          - os: macos-latest
+            platform: macos-aarch64
+            lib: libnativeui.dylib
+          - os: macos-13
+            platform: macos-x86_64
+            lib: libnativeui.dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build native core
+        shell: bash
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DJAVA_HOME="$JAVA_HOME"
+          cmake --build build/native --config Release --parallel
+          mkdir -p out/${{ matrix.platform }}
+          find build/native -name '${{ matrix.lib }}' -not -path '*/CMakeFiles/*' -exec cp {} out/${{ matrix.platform }}/ \;
+          ls -l out/${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+
+  # Build, test and package one jar that contains every platform's library.
+  jar:
+    needs: natives
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: natives-*
+          path: natives-prebuilt
+          merge-multiple: true
+      - name: Test and build
+        run: ./gradlew build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nativeui-jar
+          path: build/libs/
