@@ -10,6 +10,7 @@ import dev.nativeui.nativebridge.NativeLoader;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -150,5 +151,33 @@ class BackendParityTest {
 		assertEquals(100f, a[1], 1e-3f);
 		assertEquals(1f, a[17], 1e-6f);
 		assertEquals(10f, a[33], 1e-6f);
+	}
+
+	@Test
+	void blur() {
+		Random rnd = new Random(7);
+		int w = 37, h = 23;
+		for (float sigma : new float[]{0.2f, 0.8f, 2.5f, 6f, 20f}) {
+			int[] img = new int[w * h];
+			for (int i = 0; i < img.length; i++) {
+				// Mix of opaque, translucent and fully transparent pixels.
+				int a = rnd.nextInt(4) == 0 ? 0 : rnd.nextInt(256);
+				img[i] = (a << 24) | (rnd.nextInt(1 << 24));
+			}
+			int[] a = img.clone(), b = img.clone();
+			nat.blurImage(a, w, h, sigma);
+			java.blurImage(b, w, h, sigma);
+			for (int i = 0; i < img.length; i++) {
+				for (int shift = 0; shift < 32; shift += 8) {
+					int ca = (a[i] >>> shift) & 0xFF, cb = (b[i] >>> shift) & 0xFF;
+					assertTrue(Math.abs(ca - cb) <= 1, "sigma " + sigma + " pixel " + i + ": " + Integer.toHexString(a[i]) + " vs " + Integer.toHexString(b[i]));
+				}
+			}
+		}
+		// A blurred opaque image stays opaque and keeps its average colour.
+		int[] flat = new int[w * h];
+		Arrays.fill(flat, 0xFF336699);
+		nat.blurImage(flat, w, h, 4f);
+		for (int c : flat) assertEquals(0xFF336699, c);
 	}
 }

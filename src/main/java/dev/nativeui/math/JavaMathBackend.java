@@ -763,4 +763,73 @@ public final class JavaMathBackend implements MathBackend {
 			cursor += size[i] + spacing;
 		}
 	}
+
+	// ------------------------------------------------------------------ blur (port of blur.cpp)
+
+	@Override
+	public void blurImage(int[] argb, int w, int h, float sigma) {
+		if (w <= 0 || h <= 0 || sigma < 0.3f) return;
+		if ((long) w * h > argb.length) throw new IllegalArgumentException("image larger than array");
+		int[] radii = boxesForGauss(sigma);
+		int n = w * h;
+		float[] pa = new float[n], pr = new float[n], pg = new float[n], pb = new float[n], tmp = new float[n];
+		for (int i = 0; i < n; i++) {
+			int c = argb[i];
+			float a = (c >>> 24);
+			float k = a / 255f;
+			pa[i] = a;
+			pr[i] = ((c >> 16) & 0xFF) * k;
+			pg[i] = ((c >> 8) & 0xFF) * k;
+			pb[i] = (c & 0xFF) * k;
+		}
+		blurPlane(pa, tmp, w, h, radii);
+		blurPlane(pr, tmp, w, h, radii);
+		blurPlane(pg, tmp, w, h, radii);
+		blurPlane(pb, tmp, w, h, radii);
+		for (int i = 0; i < n; i++) {
+			float a = pa[i];
+			float un = a > 0.5f ? 255f / a : 0f;
+			argb[i] = (toByte(a) << 24) | (toByte(pr[i] * un) << 16) | (toByte(pg[i] * un) << 8) | toByte(pb[i] * un);
+		}
+	}
+
+	static int[] boxesForGauss(float sigma) {
+		int n = 3;
+		double wIdeal = Math.sqrt(12.0 * sigma * sigma / n + 1.0);
+		int wl = (int) Math.floor(wIdeal);
+		if (wl % 2 == 0) wl--;
+		int wu = wl + 2;
+		double mIdeal = (12.0 * sigma * sigma - n * wl * wl - 4.0 * n * wl - 3.0 * n) / (-4.0 * wl - 4.0);
+		long m = Math.round(mIdeal);
+		int[] radii = new int[n];
+		for (int i = 0; i < n; i++) radii[i] = ((i < m ? wl : wu) - 1) / 2;
+		return radii;
+	}
+
+	private static void blurPlane(float[] plane, float[] tmp, int w, int h, int[] radii) {
+		for (int pass = 0; pass < 3; pass++) {
+			for (int y = 0; y < h; y++) boxLine(plane, tmp, y * w, w, 1, radii[pass]);
+			for (int x = 0; x < w; x++) boxLine(tmp, plane, x, h, w, radii[pass]);
+		}
+	}
+
+	/** One clamped box pass over n samples starting at {@code base}, {@code step} apart. */
+	private static void boxLine(float[] in, float[] out, int base, int n, int step, int r) {
+		if (r <= 0) {
+			for (int i = 0; i < n; i++) out[base + i * step] = in[base + i * step];
+			return;
+		}
+		float inv = 1f / (2 * r + 1);
+		double acc = 0;
+		for (int i = -r; i <= r; i++) acc += in[base + Math.max(0, Math.min(n - 1, i)) * step];
+		for (int i = 0; i < n; i++) {
+			out[base + i * step] = (float) (acc * inv);
+			acc += in[base + Math.min(n - 1, i + r + 1) * step] - in[base + Math.max(0, i - r) * step];
+		}
+	}
+
+	private static int toByte(float v) {
+		long r = Math.round((double) v);
+		return (int) (r < 0 ? 0 : Math.min(255, r));
+	}
 }

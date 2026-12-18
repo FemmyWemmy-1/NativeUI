@@ -9,7 +9,7 @@ package dev.nativeui.nativebridge;
  */
 public final class NativeBridge {
 	/** Must equal {@code ABI_VERSION} in jni_bridge.cpp. */
-	public static final int EXPECTED_ABI = 1;
+	public static final int EXPECTED_ABI = 2;
 
 	private NativeBridge() {
 	}
@@ -48,4 +48,29 @@ public final class NativeBridge {
 
 	// ---- layout
 	public static native void flexLayout(float[] container, float[] items, int count, float[] out);
+
+	// ---- blur
+	public static native void blurImage(int[] argb, int width, int height, float sigma);
+
+	/** Blurs an RGBA8 image in place at a native address (e.g. a NativeImage's pixels). */
+	public static native void blurImagePointer(long pointer, int width, int height, float sigma);
+
+	// ---- fonts (stb_truetype behind structural validation)
+	public static native boolean fontValidate(byte[] data);
+
+	/** @return an opaque handle, or 0 if the data is not a valid TrueType / OpenType font */
+	public static native long fontLoad(byte[] data);
+
+	public static native void fontFree(long handle);
+
+	public static native void fontVMetrics(long handle, float pixelHeight, float[] out);
+
+	public static native int fontGlyphIndex(long handle, int codepoint);
+
+	public static native void fontLayout(long handle, int[] codepoints, int count, float pixelHeight, float tracking, float[] out);
+
+	public static native void fontGlyphBox(long handle, int codepoint, float pixelHeight, float blur, int[] out);
+
+	public static native void fontRasterize(long handle, int codepoint, float pixelHeight, float blur, float gamma,
+											long image, int imageWidth, int imageHeight, int dstX, int dstY);
 }

@@ -52,6 +52,8 @@ public final class OverlayManager {
 		for (Overlay o : overlays) {
 			if (!o.showInHud() || (screenOpen && o.showOnScreens())) continue;
 			if (r == null) r = UIRenderer.of(g);
+			// A new stratum per overlay: text drawn earlier in the frame must not end up above our glass.
+			g.nextStratum();
 			o.render(r, g.guiWidth(), g.guiHeight(), deltaTracker.getGameTimeDeltaPartialTick(false));
 		}
 		prune();
@@ -63,6 +65,7 @@ public final class OverlayManager {
 		for (Overlay o : overlays) {
 			if (!o.showOnScreens()) continue;
 			if (r == null) r = UIRenderer.of(g);
+			g.nextStratum();
 			o.render(r, g.guiWidth(), g.guiHeight(), delta);
 		}
 		prune();

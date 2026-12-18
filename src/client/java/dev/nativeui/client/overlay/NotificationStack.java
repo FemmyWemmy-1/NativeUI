@@ -4,6 +4,8 @@ import dev.nativeui.client.render.Colors;
 import dev.nativeui.client.render.GlassStyle;
 import dev.nativeui.client.render.Radii;
 import dev.nativeui.client.render.UIRenderer;
+import dev.nativeui.client.text.TextRenderer;
+import dev.nativeui.client.text.TextStyle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
@@ -77,6 +79,7 @@ public final class NotificationStack implements Overlay {
 		boolean fromBottom = anchor.fy > 0.5f;
 		float cursor = 0f;
 		int visible = 0;
+		int drawn = 0;
 		Iterator<Notification> it = active.iterator();
 		while (it.hasNext()) {
 			n = it.next();
@@ -98,11 +101,25 @@ public final class NotificationStack implements Overlay {
 				cursor += h + 6f;
 				visible++;
 			}
+			if (drawn++ > 0) r.graphics().nextStratum();  // toasts can overlap while they re-flow
 			drawOne(r, n, sw, sh, h, fromBottom);
 		}
 	}
 
+	private static TextStyle titleStyle(Notification n) {
+		return TextStyle.of(n.font, 11f, Colors.TEXT).withShadow(0x50000000, 0.5f);
+	}
+
+	private static TextStyle messageStyle(Notification n) {
+		return TextStyle.of(n.font, 10f, Colors.TEXT_MUTED);
+	}
+
 	private float height(UIRenderer r, Notification n) {
+		if (n.font != null) {
+			TextStyle ms = messageStyle(n);
+			int lines = TextRenderer.wrap(n.message.getString(), width - 44, ms).size();
+			return 22f + lines * TextRenderer.lineHeight(ms) + 4f;
+		}
 		int lines = r.font().split(n.message, (int) (width - 44)).size();
 		return 22f + Math.max(0, lines) * 10f + 4f;
 	}
@@ -126,11 +143,21 @@ public final class NotificationStack implements Overlay {
 		Component glyph = Component.literal(n.glyph);
 		r.text(glyph, ix - r.textWidth(glyph) / 2f + 0.5f, iy - 3.5f, n.accent);
 
-		r.text(n.title, x + 30, y + 7, Colors.TEXT, true);
-		float ly = y + 19;
-		for (FormattedCharSequence line : r.font().split(n.message, (int) (width - 44))) {
-			r.text(line, x + 30, ly, Colors.TEXT_MUTED, false);
-			ly += 10f;
+		if (n.font != null) {
+			TextStyle ts = titleStyle(n), ms = messageStyle(n);
+			r.text(n.title.getString(), x + 30, y + 6, ts);
+			float ly = y + 19, lh = TextRenderer.lineHeight(ms);
+			for (String line : TextRenderer.wrap(n.message.getString(), width - 44, ms)) {
+				r.text(line, x + 30, ly, ms);
+				ly += lh;
+			}
+		} else {
+			r.text(n.title, x + 30, y + 7, Colors.TEXT, true);
+			float ly = y + 19;
+			for (FormattedCharSequence line : r.font().split(n.message, (int) (width - 44))) {
+				r.text(line, x + 30, ly, Colors.TEXT_MUTED, false);
+				ly += 10f;
+			}
 		}
 		if (n.durationMs > 0) {
 			float life = 1f - n.lifeFraction();

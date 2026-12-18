@@ -7,6 +7,8 @@ import dev.nativeui.client.render.GlassStyle;
 import dev.nativeui.client.render.Radii;
 import dev.nativeui.client.render.Shadow;
 import dev.nativeui.client.render.UIRenderer;
+import dev.nativeui.client.text.TextRenderer;
+import dev.nativeui.client.text.TextStyle;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.Consumer;
@@ -21,6 +23,7 @@ public class GlassButton extends UIComponent {
 	private GlassStyle style;
 	private GlassStyle hoverStyle;
 	private int textColor = Colors.TEXT;
+	private TextStyle textStyle;
 	private final AnimatedFloat ripple = AnimatedFloat.tween(1f, 550, Easing.OUT_CUBIC);
 	private float rippleX, rippleY;
 
@@ -52,6 +55,12 @@ public class GlassButton extends UIComponent {
 		return this;
 	}
 
+	/** Draws the label with a custom font style (its colour overrides {@link #textColor}). */
+	public GlassButton textStyle(TextStyle s) {
+		this.textStyle = s;
+		return this;
+	}
+
 	public GlassButton textColor(int c) {
 		this.textColor = c;
 		return this;
@@ -68,6 +77,7 @@ public class GlassButton extends UIComponent {
 
 	@Override
 	protected float measureWidth() {
+		if (textStyle != null) return TextRenderer.width(text.getString(), textStyle) + 24f;
 		return net.minecraft.client.Minecraft.getInstance().font.width(text) + 24f;
 	}
 
@@ -97,7 +107,12 @@ public class GlassButton extends UIComponent {
 		}
 
 		int tc = enabled ? textColor : Colors.TEXT_DISABLED;
-		r.text(text, cx - r.textWidth(text) / 2f, cy - (r.lineHeight() - 1) / 2f, tc, true);
+		if (textStyle != null) {
+			TextStyle ts = enabled ? textStyle : textStyle.withColor(Colors.TEXT_DISABLED).withoutEffects();
+			r.textCentered(text.getString(), cx, cy - r.textHeight(ts) / 2f, ts);
+		} else {
+			r.text(text, cx - r.textWidth(text) / 2f, cy - (r.lineHeight() - 1) / 2f, tc, true);
+		}
 		r.pop();
 	}
 

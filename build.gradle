@@ -141,6 +141,8 @@ tasks.named('processResources', ProcessResources) {
 
 tasks.named('test', Test) {
 	useJUnitPlatform()
+	// Opt-in tests that download real fonts: ./gradlew test -Dnativeui.networkTests=true
+	systemProperty 'nativeui.networkTests', System.getProperty('nativeui.networkTests', 'false')
 	testLogging {
 		events 'passed', 'skipped', 'failed'
 		exceptionFormat 'full'

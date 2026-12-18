@@ -40,4 +40,7 @@ public interface MathBackend {
 	int shadow(float[] params, float[] out);
 
 	void flexLayout(float[] container, float[] items, int count, float[] out);
+
+	/** Gaussian blur of a packed ARGB image in place (edges clamp; colour blurred premultiplied). */
+	void blurImage(int[] argb, int width, int height, float sigma);
 }

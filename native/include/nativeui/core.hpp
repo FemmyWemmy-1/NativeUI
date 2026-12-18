@@ -104,4 +104,34 @@ constexpr int FLEX_ITEM_STRIDE = 6;
 constexpr int FLEX_OUT_STRIDE = 4;
 void flexLayout(const float* container, const float* items, int count, float* out);
 
+// ---------------------------------------------------------------- blur
+// Gaussian blur (three box passes) on 8-bit RGBA, premultiplied internally so transparent
+// pixels never bleed dark fringes. sigma in pixels. stride in bytes.
+void blurRGBA(uint8_t* rgba, int w, int h, int stride, float sigma);
+// Same on ARGB ints (Java int[] layout).
+void blurARGB(uint32_t* argb, int w, int h, float sigma);
+// Blur a single 8-bit channel (glyph coverage), stride in bytes.
+void blurAlpha(uint8_t* a, int w, int h, int stride, float sigma);
+
+// ---------------------------------------------------------------- fonts (stb_truetype)
+// Checks that a TrueType / OpenType (glyf or CFF) blob is structurally sound before stb
+// touches it: table directory, offsets and lengths, and the tables stb indexes into.
+bool validateFont(const uint8_t* data, std::size_t size);
+
+struct Font;
+Font* fontLoad(const uint8_t* data, std::size_t size);     // copies data; nullptr if invalid
+void fontFree(Font* font);
+// out: ascent, descent (negative), lineGap, scale; all in pixels for this pixel height.
+void fontVMetrics(const Font* font, float pixelHeight, float out[4]);
+int fontGlyphIndex(const Font* font, int codepoint);
+// Pen x for each codepoint (advance + kerning + tracking); out has count + 1 entries,
+// the last being the total width.
+void fontLayout(const Font* font, const int* codepoints, int count, float pixelHeight, float tracking, float* out);
+// Bitmap box for a glyph, including blur padding: out = w, h, xoff, yoff (from pen / baseline).
+void fontGlyphBox(const Font* font, int codepoint, float pixelHeight, float blur, int out[4]);
+// Rasterises a glyph as white RGBA (alpha = coverage, optionally blurred and gamma adjusted)
+// straight into an RGBA8 image at (dstX, dstY), clipped to the image.
+void fontRasterize(const Font* font, int codepoint, float pixelHeight, float blur, float gamma,
+                   uint8_t* image, int imageW, int imageH, int dstX, int dstY);
+
 } // namespace nativeui

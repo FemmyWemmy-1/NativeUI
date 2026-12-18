@@ -2,8 +2,12 @@ package dev.nativeui.client.demo;
 
 import dev.nativeui.client.overlay.Notification;
 import dev.nativeui.client.render.Colors;
+import dev.nativeui.client.render.BackdropBlur;
 import dev.nativeui.client.render.GlassStyle;
 import dev.nativeui.client.screen.NativeUIScreen;
+import dev.nativeui.client.text.Fonts;
+import dev.nativeui.client.text.TextStyle;
+import dev.nativeui.client.text.UIFont;
 import dev.nativeui.client.ui.GlassButton;
 import dev.nativeui.client.ui.GlassPanel;
 import dev.nativeui.client.ui.Label;
@@ -17,6 +21,7 @@ import dev.nativeui.client.ui.Toggle;
 import dev.nativeui.client.ui.UIContainer;
 import dev.nativeui.layout.Align;
 import dev.nativeui.math.NativeMath;
+import dev.nativeui.text.FontRequest;
 import net.minecraft.network.chat.Component;
 
 /** {@code /nativeui demo}: a tour of the components. */
@@ -24,6 +29,27 @@ public final class DemoScreen extends NativeUIScreen {
 	private static final GlassStyle BASE = GlassStyle.DARK.withRadius(12f);
 	private static final GlassStyle FROSTED = GlassStyle.FROSTED.withRadius(12f)
 			.withTint(0x5AB4C2DC, 0x46808CA8);
+
+	private static final TextStyle TITLE = TextStyle.DEFAULT.withFont(Fonts.interBold()).withSize(17).withColor(Colors.TEXT)
+			.withGlow(0x907FA8FF, 2.5f);
+	private static final TextStyle SUBTITLE = TextStyle.DEFAULT.withSize(8.5f).withColor(Colors.TEXT_MUTED);
+	private static final TextStyle BUTTON = TextStyle.DEFAULT.withFont(Fonts.interSemiBold()).withSize(10).withColor(Colors.TEXT)
+			.withShadow(0x60000000, 0.5f);
+	private static final TextStyle PREVIEW = TextStyle.DEFAULT.withSize(12).withColor(Colors.TEXT);
+	private static final String[] FONT_PRESETS = {"Inter", "Space Grotesk", "Playfair Display", "JetBrains Mono", "Lobster"};
+	private static int fontIndex;
+
+	private static UIFont fontFor(int i) {
+		return i == 0 ? Fonts.inter() : Fonts.remote(FontRequest.of(FONT_PRESETS[i]));
+	}
+
+	private static String previewText() {
+		UIFont font = fontFor(fontIndex);
+		String family = FONT_PRESETS[fontIndex];
+		if (font.failure() != null) return family + " failed to load";
+		if (!font.isLoaded()) return "Downloading " + family + "\u2026";
+		return family + " \u2014 The quick brown fox jumps 0123";
+	}
 
 	public DemoScreen() {
 		super(Component.literal("NativeUI"));
@@ -38,18 +64,20 @@ public final class DemoScreen extends NativeUIScreen {
 		Label backend = new Label(Component.literal(nat ? "\u25CF native" : "\u25CF java"))
 				.color(nat ? Colors.SUCCESS : Colors.WARNING);
 		UIContainer header = UIContainer.row().gap(6).add(
-				UIContainer.column().gap(3).add(
-						Label.title("NativeUI"),
-						Label.muted("glass \u00B7 springs \u00B7 native math").scale(0.75f)),
+				UIContainer.column().gap(2).add(
+						Label.of("NativeUI").style(TITLE),
+						Label.of("glass \u00B7 springs \u00B7 native math \u00B7 custom fonts").style(SUBTITLE)),
 				Spacer.flexible(),
 				backend);
 
 		UIContainer buttons = UIContainer.row().gap(5).add(
 				GlassButton.accent("Success", Colors.SUCCESS,
-						b -> Notification.success("Saved", "Everything went fine. This toast slides in and re-flows the stack.").show()).grow(1),
-				GlassButton.of("Info", b -> Notification.info("Heads up", "Notifications stack, time out and animate out.").show()).grow(1),
+						b -> Notification.success("Saved", "Everything went fine. This toast slides in and re-flows the stack.").show())
+						.textStyle(BUTTON).grow(1),
+				GlassButton.of("Info", b -> Notification.info("Heads up", "Notifications stack, time out and animate out.").show())
+						.textStyle(BUTTON).grow(1),
 				GlassButton.accent("Error", Colors.DANGER,
-						b -> Notification.error("Oops", "Something failed (not really).").show()).grow(1));
+						b -> Notification.error("Oops", "Something failed (not really).").show()).textStyle(BUTTON).grow(1));
 
 		ProgressBar bar = new ProgressBar().grow(1);
 		ProgressRing ring = new ProgressRing(36).color(Colors.CYAN);
@@ -68,19 +96,37 @@ public final class DemoScreen extends NativeUIScreen {
 		Toggle frosted = Toggle.of("Frosted glass", false,
 				v -> panel.animateStyle((v ? FROSTED : BASE).withRadius(panel.style().radius()))).accent(Colors.CYAN);
 		Toggle hud = Toggle.of("Live HUD overlay", DemoHud.active(), DemoHud::set);
+		Toggle blur = Toggle.of("Backdrop blur", BackdropBlur.isEnabled(), BackdropBlur::setEnabled).accent(Colors.VIOLET);
 
-		UIContainer left = UIContainer.column().gap(5).add(buttons, frosted, hud, radius);
+		UIContainer left = UIContainer.column().gap(5).add(buttons, frosted, blur, hud, radius);
 		UIContainer right = UIContainer.column().gap(5).add(progress, progressRow, new EasingPreview());
 		UIContainer body = UIContainer.row().gap(12).align(Align.START).add(left.grow(1), right.grow(1));
 		left.width(0);
 		right.width(0);
+
+		// Fonts: Inter ships with NativeUI; the others download from Fontsource on first use.
+		Label preview = new Label(() -> Component.literal(previewText())).style(PREVIEW.withFont(fontFor(fontIndex)));
+		GlassButton nextFont = GlassButton.of("Next font", b -> {
+			fontIndex = (fontIndex + 1) % FONT_PRESETS.length;
+			UIFont font = fontFor(fontIndex);
+			preview.style(PREVIEW.withFont(font));
+			if (!font.isLoaded()) {
+				String family = FONT_PRESETS[fontIndex];
+				Fonts.download(FontRequest.of(family)).whenComplete((f, err) -> {
+					if (err != null) Notification.error("Font unavailable", family + ": " + err.getMessage()).show();
+					else Notification.success("Font loaded", family + " from Fontsource").show();
+				});
+			}
+		}).textStyle(BUTTON);
+		UIContainer fonts = UIContainer.row().gap(8).add(preview.grow(1), nextFont);
+		preview.width(0);
 
 		UIContainer footer = UIContainer.row().gap(6).add(
 				Label.muted("/nativeui hud \u00B7 /nativeui toast <msg>").scale(0.75f),
 				Spacer.flexible(),
 				GlassButton.of("Close", b -> onClose()));
 
-		panel.add(header, new Separator(), body, new Separator(), footer);
+		panel.add(header, new Separator(), body, new Separator(), fonts, new Separator(), footer);
 		panel.align(Align.STRETCH);
 		return panel;
 	}
