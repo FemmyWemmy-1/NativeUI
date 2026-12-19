@@ -12,6 +12,24 @@ base {
 
 loom {
 	splitEnvironmentSourceSets()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dashboard: an example client-side mod (its own mod id and jar) built on NativeUI's public API.
+// It lives in dashboard/ and compiles against NativeUI exactly like a third-party mod would.
+//   ./gradlew runDashboard        dev client with NativeUI + the dashboard
+//   ./gradlew remapDashboardJar   build/libs/nativeui-dashboard-<version>.jar
+// ---------------------------------------------------------------------------------------------
+sourceSets {
+	dashboard {
+		java.srcDirs = ['dashboard/src/main/java']
+		resources.srcDirs = ['dashboard/src/main/resources']
+		compileClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.compileClasspath
+		runtimeClasspath += sourceSets.client.runtimeClasspath
+	}
+}
+
+loom {
 
 	runs {
 		client {
@@ -20,12 +38,20 @@ loom {
 				vmArg '-Dnativeui.debug.showcase=true'
 			}
 		}
+		dashboard {
+			inherit client
+			name 'Dashboard Client'
+			source sourceSets.dashboard
+		}
 	}
 
 	mods {
 		"nativeui" {
 			sourceSet sourceSets.main
 			sourceSet sourceSets.client
+		}
+		"nativeui-dashboard" {
+			sourceSet sourceSets.dashboard
 		}
 	}
 }
@@ -137,6 +163,35 @@ tasks.named('processResources', ProcessResources) {
 	filesMatching('fabric.mod.json') {
 		expand 'version': version
 	}
+}
+
+tasks.named('processDashboardResources', ProcessResources) {
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('fabric.mod.json') {
+		expand 'version': version
+	}
+}
+
+def dashboardJar = tasks.register('dashboardJar', Jar) {
+	group = 'build'
+	description = 'Packs the dashboard example mod (development names).'
+	from sourceSets.dashboard.output
+	archiveBaseName = 'nativeui-dashboard'
+	archiveClassifier = 'dev'
+	destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+
+def remapDashboardJar = tasks.register('remapDashboardJar', net.fabricmc.loom.task.RemapJarTask) {
+	group = 'build'
+	description = 'Builds the dashboard example mod jar for players.'
+	inputFile = dashboardJar.flatMap { it.archiveFile }
+	archiveBaseName = 'nativeui-dashboard'
+	classpath.from(sourceSets.dashboard.compileClasspath)
+}
+
+tasks.named('build') {
+	dependsOn remapDashboardJar
 }
 
 tasks.named('test', Test) {

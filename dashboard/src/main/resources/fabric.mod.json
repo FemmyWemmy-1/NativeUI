@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "nativeui-dashboard",
+	"version": "${version}",
+	"name": "NativeUI Dashboard",
+	"description": "A client-side dashboard built with NativeUI: vitals, world info, performance graphs, a live compass and waypoints, plus a pinnable HUD card. Press J to open it.",
+	"authors": [
+		"FemmyWemmy-1"
+	],
+	"contact": {
+		"sources": "https://github.com/FemmyWemmy-1/NativeUI"
+	},
+	"icon": "assets/nativeui-dashboard/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.nativeui.dashboard.DashboardMod"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.18.0",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*",
+		"nativeui": ">=1.0.0"
+	}
+}
