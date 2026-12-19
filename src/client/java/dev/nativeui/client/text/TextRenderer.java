@@ -1,11 +1,13 @@
 package dev.nativeui.client.text;
 
 import dev.nativeui.client.render.Colors;
+import dev.nativeui.client.render.GuiMesh;
+import dev.nativeui.client.render.RenderStats;
 import dev.nativeui.text.FontFace;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
+import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 
 import java.util.ArrayList;
@@ -133,14 +135,18 @@ public final class TextRenderer {
 		pose.pushMatrix();
 		pose.translate(x, y);
 		pose.scale(1f / gs, 1f / gs);
+		// Every pass of this text goes into one GUI element (per atlas page), not one per glyph.
+		GuiMesh.Quads run = null;
+		GlyphAtlas.Page[] runPage = new GlyphAtlas.Page[1];
 		if (Colors.alpha(style.glowColor()) > 0 && style.glowRadius() > 0f) {
-			drawGlyphs(g, l, px, style.glowRadius() * gs, 0, baseline, Colors.mulAlpha(style.glowColor(), alpha));
+			run = drawGlyphs(g, run, runPage, l, px, style.glowRadius() * gs, 0, baseline, Colors.mulAlpha(style.glowColor(), alpha));
 		}
 		if (Colors.alpha(style.shadowColor()) > 0) {
 			int off = Math.max(1, Math.round(style.shadowOffset() * gs));
-			drawGlyphs(g, l, px, 0f, off, baseline + off, Colors.mulAlpha(style.shadowColor(), alpha));
+			run = drawGlyphs(g, run, runPage, l, px, 0f, off, baseline + off, Colors.mulAlpha(style.shadowColor(), alpha));
 		}
-		drawGlyphs(g, l, px, 0f, 0, baseline, Colors.mulAlpha(style.color(), alpha));
+		run = drawGlyphs(g, run, runPage, l, px, 0f, 0, baseline, Colors.mulAlpha(style.color(), alpha));
+		if (run != null) GuiMesh.submit(g, run.seal());
 		pose.popMatrix();
 		ATLAS.flush();
 	}
@@ -176,18 +182,30 @@ public final class TextRenderer {
 		return lines;
 	}
 
-	private static void drawGlyphs(GuiGraphics g, Layout l, int px, float blur, int dx, int baseline, int color) {
-		if (Colors.alpha(color) < 2) return;
+	/**
+	 * Adds one pass (glow, shadow or fill) of a text to {@code run}, starting a new element when a
+	 * glyph lives on another atlas page, so the passes keep their order.
+	 */
+	private static GuiMesh.Quads drawGlyphs(GuiGraphics g, GuiMesh.Quads run, GlyphAtlas.Page[] runPage, Layout l, int px, float blur,
+											 int dx, int baseline, int color) {
+		if (Colors.alpha(color) < 2) return run;
+		float inv = 1f / GlyphAtlas.SIZE;
 		for (int i = 0; i < l.codepoints.length; i++) {
 			int cp = l.codepoints[i];
 			if (cp == ' ' || cp == '\t' || cp == '\n') continue;
 			GlyphAtlas.Glyph gl = ATLAS.get(l.faces[i], cp, px, blur);
 			if (gl.isEmpty()) continue;
-			int gx = Math.round(l.x[i]) + gl.xOff() + dx;
-			int gy = baseline + gl.yOff();
-			g.blit(RenderPipelines.GUI_TEXTURED, gl.page().id, gx, gy, gl.u(), gl.v(), gl.w(), gl.h(), GlyphAtlas.SIZE, GlyphAtlas.SIZE,
-					color);
+			if (run == null || runPage[0] != gl.page()) {
+				if (run != null) GuiMesh.submit(g, run.seal());
+				run = new GuiMesh.Quads(new Matrix3x2f(g.pose()), GuiMesh.scissor(g), gl.page().textureSetup());
+				runPage[0] = gl.page();
+			}
+			float gx = Math.round(l.x[i]) + gl.xOff() + dx;
+			float gy = baseline + gl.yOff();
+			run.add(gx, gy, gx + gl.w(), gy + gl.h(), gl.u() * inv, gl.v() * inv, (gl.u() + gl.w()) * inv, (gl.v() + gl.h()) * inv, color);
+			RenderStats.glyphs(1);
 		}
+		return run;
 	}
 
 	private static Layout layout(String text, UIFont font, int px, float tracking) {

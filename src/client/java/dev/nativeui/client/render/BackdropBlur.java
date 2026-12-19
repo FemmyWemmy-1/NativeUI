@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import dev.nativeui.client.NativeUIClient;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
@@ -108,6 +109,11 @@ public final class BackdropBlur {
 
 		int height() {
 			return target.height;
+		}
+
+		/** The blurred image, for GUI elements that sample it. */
+		TextureSetup textureSetup() {
+			return TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler());
 		}
 
 		// PostChain.process is deprecated in favour of frame-graph passes, but it is what vanilla's
