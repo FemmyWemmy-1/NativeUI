@@ -399,6 +399,41 @@ r.stroke(path.polyline(0, progress), 2f, accent); // ...or just the travelled pa
 
 The showcase's *Motion lab* card plots each of these live. Click it to cycle through them.
 
+## Example mod: NativeUI Dashboard
+
+`dashboard/` holds a small, complete client-side mod built on NativeUI. It has its own mod id
+(`nativeui-dashboard`) and its own jar, and it uses only NativeUI's public API, as a third-party
+mod would. Press **J** in a world, or run `/dashboard`, to open it.
+
+- **Vitals.** Health (with absorption), food, armor and experience as gradient meters. The meters
+  spring to new values and leave a fading "damage trail" when a value drops.
+- **World.** Position, biome, in-game day and clock, weather and light level, all updated live.
+- **Compass.** The dial turns as you look around, and your waypoints sit on its rim (hover one
+  for its name and distance). Click it to switch between heading-up and north-up.
+- **Performance.** A live FPS graph covering the last 30 seconds (hover it to read any sample),
+  plus memory, ping and the number of loaded entities.
+- **Waypoints.** Waypoints are saved per world (per save folder, or per server address). Each
+  row shows the distance and an arrow that points to the waypoint as you turn. Click a row to
+  make it the HUD target. Right-click it to copy its coordinates, rename it, move it to where you
+  stand, change its colour or delete it. The list sorts by nearest, name or newest, and supports
+  the keyboard (↑/↓, Enter, Delete, Menu key). Waypoints in other dimensions are listed
+  with the dimension's name.
+- **HUD card.** A glass card shows FPS, ping, position, heading, biome and the clock while you
+  play, plus an arrow and the distance to the target waypoint. Pin it to any of six positions,
+  or turn it off, from the dashboard header or its right-click menu. There is also an unbound
+  "Toggle dashboard HUD" key in *Controls*.
+
+Settings and waypoints are stored in `config/nativeui-dashboard.json`. Everything runs on the
+client, so it works on any server.
+
+```bash
+./gradlew runDashboard          # dev client with NativeUI and the dashboard
+./gradlew remapDashboardJar     # build/libs/nativeui-dashboard-1.0.0.jar
+```
+
+To play with it, put both `nativeui-1.0.0.jar` and `nativeui-dashboard-1.0.0.jar` in your
+`mods` folder, along with Fabric API.
+
 ## Using NativeUI from another mod
 
 Build the jar (see below), then depend on it and bundle it:
@@ -419,10 +454,11 @@ Add `"nativeui": ">=1.0.0"` to your `fabric.mod.json` `depends`. Running
 You need JDK 21, CMake 3.16 or newer, and a C++17 compiler (GCC, Clang or MSVC).
 
 ```bash
-./gradlew build                 # compiles C++ for this machine, runs tests, builds the jar
+./gradlew build                 # compiles C++ for this machine, runs tests, builds both jars
 ./gradlew runClient             # dev client
 ./gradlew runClient -PnativeuiShowcase   # opens the showcase on start
 ./gradlew build -PskipNativeBuild        # no C++ toolchain: Java fallback only
+./gradlew runDashboard                   # dev client with the dashboard example mod
 ```
 
 Gradle runs `javac -h`, which generates the JNI header. CMake then builds `native/`, and the
@@ -473,6 +509,8 @@ src/client/java/dev/nativeui/client/
   overlay/                    OverlayManager, Notification, HudPanel
   demo/                       showcase screen and HUD
 src/main/resources/assets/nativeui/fonts/   Inter 400/600/700 (SIL Open Font License, OFL.txt)
+dashboard/                  example mod (nativeui-dashboard): DashboardScreen, DashboardHud,
+                            waypoint storage and its widgets (Meter, Sparkline, Compass, WaypointList)
 src/test/java/              backend parity, animation, physics/spline, font, downloader, text-editor and
                             option-navigator tests
 ```
