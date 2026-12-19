@@ -4,34 +4,39 @@ import dev.nativeui.client.text.TextRenderer;
 import dev.nativeui.client.text.TextStyle;
 import dev.nativeui.math.ColorSpace;
 import dev.nativeui.math.NativeMath;
-import dev.nativeui.math.QuadBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Immediate-mode drawing API for NativeUI on top of Minecraft's {@link GuiGraphics}.
  *
  * <p>All coordinates are GUI units (what screens use), as floats. Shapes are tessellated by the
  * native core in <em>framebuffer pixels</em> (GUI units times GUI scale), so edges are
- * anti-aliased at the real screen resolution, and then submitted as plain coloured rectangles
- * through {@code GuiGraphics.fill / fillGradient}, i.e. the regular GUI pipeline, which keeps
- * NativeUI compatible with every other mod and with Minecraft's own layering and blur.
+ * anti-aliased at the real screen resolution. Each shape is then submitted to Minecraft's GUI
+ * renderer as a single element holding all of its coverage quads ({@link GuiMesh}), on the regular
+ * GUI pipelines, which keeps NativeUI compatible with every other mod and with Minecraft's own
+ * layering and blur.
  *
  * <p>Create one per frame with {@link #of(GuiGraphics)}; it is cheap.
  */
 public final class UIRenderer {
 	private static final GeometryCache CACHE = new GeometryCache(768);
 	private static final int LUT_SIZE = 48;
-	private static final int[] LUT = new int[LUT_SIZE];
-	private static int lutTop;
-	private static int lutBottom;
-	private static boolean lutValid;
+	/** OKLab gradient ramps by (top, bottom) colour; immutable once made, as elements keep them until drawn. */
+	private static final Map<Long, int[]> LUTS = new LinkedHashMap<>(64, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<Long, int[]> eldest) {
+			return size() > 256;
+		}
+	};
 	private static long quadsThisFrame;
 	private static long quadsLastFrame;
 
@@ -252,32 +257,15 @@ public final class UIRenderer {
 		if (slot == null) return;
 		float s = scale;
 		float[] p = {x * s, y * s, w * s, h * s, r.tl() * s, r.tr() * s, r.br() * s, r.bl() * s, 1f};
-		QuadBuffer q = CACHE.get(NativeMath.Shape.ROUNDED_RECT, p);
-		if (q.count == 0) return;
-		// Quads are in local pixels; the texture is in screen pixels. Map through the current pose
-		// (translation and scale; rotation is not supported for backdrops).
-		Matrix3x2f m = new Matrix3x2f(g.pose());
-		int texW = slot.width(), texH = slot.height();
-		Matrix3x2fStack pose = g.pose();
-		pose.pushMatrix();
-		pose.scale(1f / s, 1f / s);
-		float[] d = q.data;
-		for (int i = 0; i < q.count; i++) {
-			int o = i * QuadBuffer.STRIDE;
-			float a = d[o + 4] * alpha;
-			if (a < 0.004f) continue;
-			int x0 = (int) d[o], y0 = (int) d[o + 1], x1 = (int) d[o + 2], y1 = (int) d[o + 3];
-			float sx0 = (m.m00 * (x0 / s) + m.m10 * (y0 / s) + m.m20) * s;
-			float sy0 = (m.m01 * (x0 / s) + m.m11 * (y0 / s) + m.m21) * s;
-			float sx1 = (m.m00 * (x1 / s) + m.m10 * (y1 / s) + m.m20) * s;
-			float sy1 = (m.m01 * (x1 / s) + m.m11 * (y1 / s) + m.m21) * s;
-			int rw = Math.max(1, Math.round(sx1 - sx0)), rh = Math.max(1, Math.round(sy1 - sy0));
-			// Render-target textures are stored bottom-up: sample with V flipped.
-			g.blit(RenderPipelines.GUI_TEXTURED, slot.textureId, x0, y0, sx0, texH - sy0, x1 - x0, y1 - y0, rw, -rh, texW, texH,
-					Colors.withAlpha(0xFFFFFF, a));
-			quadsThisFrame++;
+		GeometryCache.Geometry geo = CACHE.get(NativeMath.Shape.ROUNDED_RECT, p);
+		if (geo.count() == 0) return;
+		RenderStats.shapes++;
+		// Quads are in local pixels; the blurred texture is in screen pixels. The element maps each
+		// vertex through the pose (translation and scale; rotation is not supported for backdrops).
+		Matrix3x2f pose = new Matrix3x2f(g.pose()).scale(1f / s);
+		if (GuiMesh.submit(g, new GuiMesh.Backdrop(pose, GuiMesh.scissor(g), geo, alpha, slot.textureSetup(), s, slot.width(), slot.height()))) {
+			quadsThisFrame += geo.count();
 		}
-		pose.popMatrix();
 	}
 
 	// ------------------------------------------------------------------ text (custom fonts)
@@ -358,59 +346,28 @@ public final class UIRenderer {
 
 	// ------------------------------------------------------------------ internals
 
-	private void draw(QuadBuffer q, int colorTop, int colorBottom, float gradientStart, float gradientEnd) {
-		if (q.count == 0 || alpha <= 0.002f) return;
+	private void draw(GeometryCache.Geometry geo, int colorTop, int colorBottom, float gradientStart, float gradientEnd) {
+		if (geo.count() == 0 || alpha <= 0.002f) return;
 		boolean gradient = colorTop != colorBottom && gradientEnd > gradientStart;
-		if (gradient) {
-			prepareLut(colorTop, colorBottom);
+		if (!gradient && Colors.alpha(colorTop) == 0) return;
+		RenderStats.shapes++;
+		int[] lut = gradient ? lut(colorTop, colorBottom) : null;
+		Matrix3x2f pose = new Matrix3x2f(g.pose()).scale(1f / scale);
+		GuiMesh.Shape shape = new GuiMesh.Shape(pose, GuiMesh.scissor(g), geo, alpha, colorTop, lut,
+				Math.round(gradientStart), Math.round(gradientEnd));
+		if (GuiMesh.submit(g, shape)) {
+			quadsThisFrame += geo.count();
 		}
-		int gy0 = Math.round(gradientStart);
-		int gy1 = Math.round(gradientEnd);
-		Matrix3x2fStack pose = g.pose();
-		pose.pushMatrix();
-		pose.scale(1f / scale, 1f / scale);
-		float[] d = q.data;
-		for (int i = 0; i < q.count; i++) {
-			int o = i * QuadBuffer.STRIDE;
-			float a = d[o + 4] * alpha;
-			if (a < 0.004f) continue;
-			int x0 = (int) d[o], y0 = (int) d[o + 1], x1 = (int) d[o + 2], y1 = (int) d[o + 3];
-			if (!gradient) {
-				g.fill(x0, y0, x1, y1, Colors.mulAlpha(colorTop, a));
-				quadsThisFrame++;
-				continue;
-			}
-			// Split quads at the gradient's ends so the colour ramp stays exact.
-			int s0 = y0;
-			while (s0 < y1) {
-				int s1 = y1;
-				if (s0 < gy0 && gy0 < s1) s1 = gy0;
-				else if (s0 < gy1 && gy1 < s1) s1 = gy1;
-				int c0 = Colors.mulAlpha(sample(s0, gy0, gy1), a);
-				int c1 = Colors.mulAlpha(sample(s1, gy0, gy1), a);
-				if (Colors.alpha(c0) != 0 || Colors.alpha(c1) != 0) {
-					if (c0 == c1) g.fill(x0, s0, x1, s1, c0);
-					else g.fillGradient(x0, s0, x1, s1, c0, c1);
-					quadsThisFrame++;
-				}
-				s0 = s1;
-			}
-		}
-		pose.popMatrix();
 	}
 
-	private static void prepareLut(int top, int bottom) {
-		if (lutValid && lutTop == top && lutBottom == bottom) return;
-		NativeMath.gradient(new int[]{top, bottom}, new float[]{0f, 1f}, LUT, ColorSpace.OKLAB);
-		lutTop = top;
-		lutBottom = bottom;
-		lutValid = true;
-	}
-
-	private static int sample(int y, int gy0, int gy1) {
-		if (y <= gy0) return LUT[0];
-		if (y >= gy1) return LUT[LUT_SIZE - 1];
-		float t = (y - gy0) / (float) (gy1 - gy0);
-		return LUT[Math.round(t * (LUT_SIZE - 1))];
+	private static int[] lut(int top, int bottom) {
+		long key = ((long) top << 32) | (bottom & 0xFFFFFFFFL);
+		int[] lut = LUTS.get(key);
+		if (lut == null) {
+			lut = new int[LUT_SIZE];
+			NativeMath.gradient(new int[]{top, bottom}, new float[]{0f, 1f}, lut, ColorSpace.OKLAB);
+			LUTS.put(key, lut);
+		}
+		return lut;
 	}
 }

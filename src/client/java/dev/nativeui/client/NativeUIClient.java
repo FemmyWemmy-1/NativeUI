@@ -28,6 +28,16 @@ public final class NativeUIClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		LOGGER.info("NativeUI math backend: {}", NativeMath.describe());
 
+		// Parse the bundled fonts in the background now, so the first screen that uses them does not
+		// stall the render thread while it reads and validates them. (Fonts is thread-safe.)
+		Thread preload = new Thread(() -> {
+			dev.nativeui.client.text.Fonts.inter();
+			dev.nativeui.client.text.Fonts.interSemiBold();
+			dev.nativeui.client.text.Fonts.interBold();
+		}, "NativeUI font preload");
+		preload.setDaemon(true);
+		preload.start();
+
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "overlays"),
 				(graphics, deltaTracker) -> OverlayManager.get().renderHud(graphics, deltaTracker));
 
@@ -64,6 +74,7 @@ public final class NativeUIClient implements ClientModInitializer {
 	public static void onFrame() {
 		AnimationEngine.get().frame();
 		UIRenderer.endFrame();
+		dev.nativeui.client.render.RenderStats.endFrame();
 		TextRenderer.endFrame();
 		BackdropBlur.endFrame();
 	}

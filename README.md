@@ -80,16 +80,25 @@ eased animations, and dynamic overlays to Minecraft's GUI. All the arithmetic ru
               coverage quads                          ├─ geometry.cpp   SDF rasteriser → AA quads
                     │                                 ├─ layout.cpp     flexbox solver
                     ▼                                 ├─ font.cpp       font validation, kerning, glyphs
-     GuiGraphics.fill / fillGradient / blit           └─ blur.cpp       Gaussian image / glyph blur
-     (vanilla GUI pipeline; glyph atlas, GPU backdrop blur)
+     one GUI element per shape / text run             └─ blur.cpp       Gaussian image / glyph blur
+     (vanilla GUI pipelines; glyph atlas, GPU backdrop blur)
 ```
 
 The rasteriser walks each shape row by row. It samples the SDF per pixel only where an edge can
 lie, and takes one sample for each long run between edges. It then merges equal neighbouring
 pixels horizontally and equal rows vertically. A 300×200 rounded panel at GUI scale 3 comes out
 as roughly 150 rectangles. The results are cached (LRU), so a static panel costs nothing to
-tessellate after its first frame. Everything is submitted through the normal GUI pipeline, which
-keeps NativeUI compatible with other mods, Minecraft's layering and the menu blur.
+tessellate after its first frame.
+
+Each shape is then handed to Minecraft as **one** GUI element that carries all of its
+rectangles. The same goes for each text draw, which is one element per glyph-atlas page. Minecraft's GUI renderer
+(1.21.6 and later) places every new element by checking it against the elements already submitted,
+so that work grows with the square of the element count. Submitting every rectangle on its own
+would turn a dashboard-sized screen into more than 20,000 elements, and would stall the game. As
+single elements, the same screen is about 250 elements. Everything still goes through the normal
+GUI pipelines, which keeps NativeUI compatible with other mods, Minecraft's layering and the menu
+blur. The bundled Inter fonts are parsed on a background thread at startup, so the first screen
+that uses them does not wait for them.
 
 JNI calls pass whole arrays: an entire shape, an entire layout, or all live animations at once.
 The arrays are accessed with `GetPrimitiveArrayCritical`, so no copies are made. Every length is
@@ -480,6 +489,7 @@ At runtime the library is extracted, content-addressed, to
 | `-Dnativeui.library=/path/libnativeui.so` | load this library instead of the bundled one |
 | `-Dnativeui.backdropBlur=false` | turn backdrop blur off |
 | `-Dnativeui.debug.showcase=true` | open the showcase on the title screen |
+| `-Dnativeui.debug.perf=true` | log frame time, shapes, GUI elements, vertices, glyphs and tessellation work every 2 s |
 
 `./gradlew test -Dnativeui.forceJava=true` runs the test suite against the Java backend (the
 native-vs-Java parity tests are skipped). `./gradlew test -Dnativeui.networkTests=true` also runs the tests that download real fonts from

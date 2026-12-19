@@ -64,6 +64,7 @@ final class NativeUICommands {
 							c.getSource().sendFeedback(Component.literal("NativeUI 1.0.0").withStyle(ChatFormatting.AQUA));
 							c.getSource().sendFeedback(Component.literal("Math backend: " + NativeMath.describe()));
 							c.getSource().sendFeedback(Component.literal("Render: " + UIRenderer.stats()));
+							c.getSource().sendFeedback(Component.literal("Last frame: " + dev.nativeui.client.render.RenderStats.summary()));
 							c.getSource().sendFeedback(Component.literal("Text: " + TextRenderer.stats()));
 							c.getSource().sendFeedback(Component.literal("Backdrop blur: " + (BackdropBlur.isEnabled() ? "on" : "off")));
 							c.getSource().sendFeedback(Component.literal("Live animations: " + AnimationEngine.get().liveCount()));

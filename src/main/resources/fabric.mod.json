@@ -17,6 +17,7 @@
 			"dev.nativeui.client.NativeUIClient"
 		]
 	},
+	"accessWidener": "nativeui.accesswidener",
 	"mixins": [
 		{
 			"config": "nativeui.client.mixins.json",

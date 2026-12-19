@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import dev.nativeui.text.FontFace;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
@@ -125,6 +126,11 @@ final class GlyphAtlas {
 			dirtyMinY = Math.min(dirtyMinY, y);
 			dirtyMaxY = Math.max(dirtyMaxY, y + h);
 			return new Glyph(this, x, y, w, h, xOff, yOff);
+		}
+
+		/** The page texture, for GUI elements that draw glyphs from it. */
+		TextureSetup textureSetup() {
+			return TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler());
 		}
 
 		void flush() {
